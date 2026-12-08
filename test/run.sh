@@ -270,18 +270,50 @@ b2b_fails() {
 # pattern that starts with ! must not show ('!psg.* F0').
 # card() puts files of yours on a card image too, FILE=/PATH:
 #   card "MS-DOS FAT32:MBRSPUD:fat32" "$out/game.rom=/GAMES/GAME.ROM"
+# The C64's build: its core (vendor/frodo) and the kit's libraries
+c64() {
+    name=$1; shift
+    run "$name" "$kit/src" --vendor '../vendor/frodo/*.c' --include ../vendor/frodo \
+        --src ../lib/arcade/arclist.c --src ../lib/arcade/arcscreen.c --src ../lib/scalen/scalen.c "$@"
+}
+# No ROMs or games here. Without the C64's ROMs the plugin says which are
+# missing; with them (C64_BIOS=folder of C64_Kernal.bin, C64_Basic.bin and
+# C64_Chargen.bin) it starts BASIC, runs a program made here, and a game
+# (C64_CRT=game.crt, C64_MS=its milliseconds) if it's given one: F1, fire
+# and 1 (Bubble Bobble starts with those), then fire and right.
 if wanted c64; then
-    PC_END=3000 PC_SCRIPT="500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy=" \
-        run c64 "$kit/src" 'back to the menu'
+    card "MS-DOS FAT32:MBRSPUD:c64none"
+    PC_CARD=$out/card-c64none.cdr PC_END=600 \
+        c64 c64 'note "C64: no /BIOS/C64_Kernal.bin"'
 fi
-if wanted c64-usb; then
-    PC_END=4000 PC_SCRIPT="2000:pad=south+l 2100:lstick=1500,-900 2200:rstick=-2048,2047 2400:pad=east+up 2600:keydown=0B 2650:keyup=0B 2700:mods=02 2750:keydown=1E 2800:keyup=1E 2850:mods=0 2900:keydown=0C 2950:keyup=0C 3000:keydown=2A 3050:keyup=2A 3800:snap=usb" \
-        run c64-usb "$kit/src" 'usb: the port is a host' 'back to the menu'
+if wanted c64-basic; then
+    if [ -n "$C64_BIOS" ]; then
+        # a program of our own: at $C000, the border and background red, then a loop
+        printf '\000\300\251\002\215\040\320\215\041\320\114\010\300' > "$out/red.prg"
+        card "MS-DOS FAT32:MBRSPUD:c64" "$C64_BIOS/C64_Kernal.bin=/BIOS/C64_Kernal.bin" \
+            "$C64_BIOS/C64_Basic.bin=/BIOS/C64_Basic.bin" "$C64_BIOS/C64_Chargen.bin=/BIOS/C64_Chargen.bin" \
+            "$out/red.prg=/C64/RED.PRG"
+        PC_CARD=$out/card-c64.cdr PC_END=3000 PC_SCRIPT="1500:keydown=0B 1600:keyup=0B 1700:keydown=0C 1800:keyup=0C 2000:key=5 2100:key=" \
+            c64 c64-basic 'note "C64 [0-9]+/s'
+        PC_CARD=$out/card-c64.cdr PC_OPEN=/C64/RED.PRG PC_END=4000 \
+            PC_NEED0=/BIOS/C64_Kernal.bin PC_NEED1=/BIOS/C64_Basic.bin PC_NEED2=/BIOS/C64_Chargen.bin \
+            c64 c64-prg 'note "C64 [0-9]+/s'
+    else
+        echo "c64-basic (skipped: C64_BIOS isn't set)"
+    fi
 fi
-if wanted c64-open; then
-    card "MS-DOS FAT32:MBRSPUD:fat32"
-    PC_CARD=$out/card-fat32.cdr PC_OPEN="/A first file.txt" PC_END=2500 \
-        run c64-open "$kit/src" 'back to the menu'
+if wanted c64-crt; then
+    if [ -n "$C64_BIOS" ] && [ -n "$C64_CRT" ]; then
+        card "MS-DOS FAT32:MBRSPUD:c64crt" "$C64_BIOS/C64_Kernal.bin=/BIOS/C64_Kernal.bin" \
+            "$C64_BIOS/C64_Basic.bin=/BIOS/C64_Basic.bin" "$C64_BIOS/C64_Chargen.bin=/BIOS/C64_Chargen.bin" \
+            "$C64_CRT=/C64/GAME.CRT"
+        PC_CARD=$out/card-c64crt.cdr PC_OPEN=/C64/GAME.CRT PC_END=${C64_MS:-20000} \
+            PC_NEED0=/BIOS/C64_Kernal.bin PC_NEED1=/BIOS/C64_Basic.bin PC_NEED2=/BIOS/C64_Chargen.bin \
+            PC_SCRIPT="6000:key=1 6100:key= 7000:joy=fire 7100:joy= 8000:key=2 8100:key= 12000:joy=fire 12100:joy= 13000:joy=right 15000:joy=" \
+            c64 c64-crt 'note "C64 [0-9]+/s'
+    else
+        echo "c64-crt (skipped: C64_BIOS and C64_CRT aren't both set)"
+    fi
 fi
 # ---- the examples ----
 # (left out with examples/: tools/new-plugin.py --examples keeps them)

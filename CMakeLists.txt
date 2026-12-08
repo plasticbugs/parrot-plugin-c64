@@ -17,8 +17,15 @@ set(BUILD_EPOCH 1796688000)
 set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
-add_executable(c64 src/main.c)
-parrotcart_frames(c64)           # a whole picture every TV frame: the frame kernel
+add_executable(c64 src/main.c src/machine.c src/screen.c src/sid.c src/input.c
+    vendor/frodo/cpu.c vendor/frodo/vic.c vendor/frodo/cia.c vendor/frodo/cart.c
+    ${PARROTCART_DIR}/lib/arcade/arclist.c ${PARROTCART_DIR}/lib/arcade/arcscreen.c
+    ${PARROTCART_DIR}/lib/scalen/scalen.c)
+target_include_directories(c64 PRIVATE src vendor/frodo)
+# the C64's core is the hot code: fast, whatever the build type
+set_source_files_properties(vendor/frodo/cpu.c vendor/frodo/vic.c vendor/frodo/cia.c
+    vendor/frodo/cart.c src/machine.c src/screen.c PROPERTIES COMPILE_OPTIONS "-O3")
+parrotcart_frames(c64 CONTROLLER2)   # a list every TV frame (the frame kernel), and controller 2
 
 # The features (docs/features.md). Each one links its code, sets up the
 # USB port with only what it needs, and puts its flag in the .CVP's USES:
@@ -34,4 +41,6 @@ cvcart_features(c64 PADS KEYBOARD PSRAM CARD)
 # is the release's tag without its v.
 cvcart_plugin(c64 ID parrotcart.c64 NAME "C64" VERSION 0.1.0 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE C64.CVP
-              HOME /C64 OPENS .crt .prg FILE_ICON src/file_icon.txt)
+              HOME /C64 OPENS .crt .prg FILE_ICON src/file_icon.txt
+              USES standalone
+              NEEDS /BIOS/C64_Kernal.bin /BIOS/C64_Basic.bin /BIOS/C64_Chargen.bin)

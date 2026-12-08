@@ -120,19 +120,32 @@ tree() {
 # add what your plugin's log must show, as grep -E patterns:
 # its note ('note "Saved"'), PSG bytes ('psg 9F'), MIDI ('midi 90 3C'). A
 # pattern that starts with ! must not show ('!psg.* F0').
+# The C64's build: its core (vendor/frodo) and the kit's libraries
+c64() {
+    name=$1; shift
+    run "$name" "$kit/src" --vendor '../vendor/frodo/*.c' --include ../vendor/frodo \
+        --src ../lib/arcade/arclist.c --src ../lib/arcade/arcscreen.c --src ../lib/scalen/scalen.c "$@"
+}
+# No ROMs here: the page that asks for them, as test/run.sh's c64. With
+# C64_BIOS (a folder of C64_Kernal.bin, C64_Basic.bin, C64_Chargen.bin),
+# BASIC too.
 if wanted c64; then
-    run c64 "$kit/src" --ms 3000 --script "500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy="
-    expect 'back to the menu'
-fi
-if wanted c64-usb; then
-    run c64-usb "$kit/src" --ms 4000 --script "2000:pad=south+l 2100:lstick=1500,-900 2200:rstick=-2048,2047 2400:pad=east+up 2600:keydown=0B 2650:keyup=0B 2700:mods=02 2750:keydown=1E 2800:keyup=1E 2850:mods=0 2900:keydown=0C 2950:keyup=0C 3000:keydown=2A 3050:keyup=2A 3800:snap=usb"
-    expect 'usb: the port is a host' 'back to the menu'
-fi
-if wanted c64-open; then
     tree "$out/card"
-    run c64-open-folder "$kit/src" --card "$out/card" --open "/A first file.txt" --ms 2500
-    expect 'back to the menu'
-    same_as c64-open picture
+    c64 c64-folder --card "$out/card" --ms 600
+    expect 'note "C64: no /BIOS/C64_Kernal.bin"'
+    same_as c64 picture
+fi
+if wanted c64-basic; then
+    if [ -n "$C64_BIOS" ]; then
+        tree "$out/card64"
+        mkdir -p "$out/card64/BIOS"
+        for f in C64_Kernal.bin C64_Basic.bin C64_Chargen.bin; do cp "$C64_BIOS/$f" "$out/card64/BIOS/$f"; done
+        c64 c64-basic-folder --card "$out/card64" --ms 3000 --script "1500:keydown=0B 1600:keyup=0B 1700:keydown=0C 1800:keyup=0C 2000:key=5 2100:key="
+        expect 'note "C64 [0-9]+/s'
+        same_as c64-basic picture
+    else
+        echo "c64-basic (skipped: C64_BIOS isn't set)"
+    fi
 fi
 # ---- the examples ----
 # (left out with examples/: tools/new-plugin.py --examples keeps them)
