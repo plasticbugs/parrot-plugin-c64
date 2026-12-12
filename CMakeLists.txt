@@ -39,7 +39,7 @@ cvcart_features(c64 PADS KEYBOARD PSRAM CARD)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(c64 ID parrotcart.c64 NAME "C64" VERSION 0.1.0 BY "Parrot Cart"
+cvcart_plugin(c64 ID parrotcart.c64 NAME "C64" VERSION 0.1.1 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE C64.CVP
               HOME /C64 OPENS .crt .prg FILE_ICON src/file_icon.txt
               USES standalone
