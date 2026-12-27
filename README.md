@@ -56,7 +56,8 @@ smoother on a ColecoVision, which shows 60 pictures a second too.
 
 Changing it starts the game again from the beginning, and the screen says
 which one is on. Some PAL games are too fast on an NTSC C64, flicker,
-or don't run at all, as on a real one. Change it back for those.
+or don't run at all, as on a real one. A few that need exact timing run
+on a real NTSC C64 and not here. Change it back for those.
 
 The choice is kept for each game, in `/C64/PALNTSC.SAV` on the card. It
 has room for a few hundred games and then drops the oldest. Moving or
@@ -103,9 +104,9 @@ sampled speech and drums are mostly silent.
 ## Speed
 
 The C64 runs at its full speed on the cart's 150 MHz, 50 frames a second
-for PAL and 60 for NTSC. The picture is sent as fast as the console takes it, so a game
-that scrolls the whole screen shows fewer pictures a second than it
-draws.
+for PAL and 60 for NTSC. The picture is sent as fast as the console
+takes it, so a game that scrolls the whole screen shows fewer pictures a
+second than it draws.
 
 ## Credits
 

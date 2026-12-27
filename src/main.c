@@ -71,8 +71,14 @@ static void service(void) {
     while (cvusb_key(&k)) c64in_key(&k);
 }
 
+static bool behind;                     // the console had the last list before this one was made
+
 static void send(size_t n) {
-    while (!cvf_publish(list, n)) service();
+    behind = cvf_publish(list, n);
+    if (!behind) {
+        do service();
+        while (!cvf_publish(list, n));
+    }
     arc_late_published(&late);
     service();
 }
@@ -221,6 +227,11 @@ static void std_switch(const char *path, uint32_t size) {
 static uint32_t pictures;
 
 static void on_vblank(void) {
+    // An NTSC C64 has a VBLANK in nearly every list, where PAL's rest one in
+    // six, so a game that redraws all the time can need more than a list's
+    // time. Behind, the picture waits for the next VBLANK and the C64 keeps
+    // its speed (a list is always one ahead, so there is a frame to spare).
+    if (c64_timing.ntsc && behind) return;
     // a new picture once the console has the last one; one part made goes on
     if (!screen_busy() && arc_heal_busy(&heal, &screen)) return;
     if (screen_encode(&screen, SCREEN_BUDGET)) pictures++;

@@ -74,6 +74,14 @@ bool C64_HOT c64_run_to(uint64_t target, void (*vblank)(void))
         const unsigned flags = vic_emulate_line(&cycles_left);
         cia_emulate_line(c64_timing.line_cycles);
         sid_set_time(c64_cycles);
+        // The VIC counts to line 0 a cycle late, so $D012 shows the last line
+        // for a cycle more. Ballblazer's NTSC start waits for just that. (On
+        // PAL nothing has needed it, and PAL stays as it was.)
+        if (c64_timing.ntsc) {
+            const unsigned y = vic_raster_y();
+            if (y == 0) cycles_left--;
+            else if (y == c64_timing.rasters - 1u) cycles_left++;
+        }
         cpu_emulate_line(cycles_left);
         c64_cycles += c64_timing.line_cycles;
         if (flags & VIC_VBLANK) {
