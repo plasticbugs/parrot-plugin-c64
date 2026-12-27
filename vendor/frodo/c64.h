@@ -46,16 +46,19 @@ extern "C" {
 #define KERNAL_ROM_SIZE 0x2000
 #define CHAR_ROM_SIZE   0x1000
 
-// PAL timing
-#define SCREEN_FREQ     50
-#define CYCLES_PER_LINE 63
-#define TOTAL_RASTERS   0x138           // 312
-#define C64_CLOCK_HZ    985248
+// The timing, PAL or NTSC (machine.c has the two). Change it with
+// c64_set_ntsc() just before c64_power().
+typedef struct {
+    uint32_t clock_hz;                  // the 6510's
+    uint16_t rasters;                   // lines a frame
+    uint8_t line_cycles;                // cycles a line, for the 6510 and the CIAs
+    uint8_t bad_line_cycles;            // and what a Bad Line leaves the 6510
+    uint8_t hz;                         // frames a second, near enough
+    bool ntsc;
+} c64_timing_t;
+extern c64_timing_t c64_timing;
 
 // Frodo's preferences that the chips read (Prefs.h), fixed here
-#define PREF_NORMAL_CYCLES   63
-#define PREF_BADLINE_CYCLES  23
-#define PREF_CIA_CYCLES      63
 #define PREF_SPRITE_COLLISIONS 1
 #define PREF_CIA_IRQ_HACK    0
 

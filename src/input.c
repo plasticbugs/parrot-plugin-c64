@@ -6,6 +6,7 @@
 // keyboard (by place, as VICE's positional map and frank-c64's do).
 #include <string.h>
 #include "c64.h"
+#include "cvhome.h"
 #include "input.h"
 
 // the C64's keyboard matrix: PA bit (row) * 8 + PB bit (column)
@@ -58,13 +59,15 @@ static const uint8_t usage_key[0x68] = {
 #define USAGE_F9  0x42          // swap the joysticks
 #define USAGE_F10 0x43          // whole picture / close up
 #define USAGE_F11 0x44          // RESTORE
-#define USAGE_F12 0x45          // reset the C64
+#define USAGE_F12 0x45          // reset the C64; with Ctrl, as the other of PAL and NTSC
 #define USAGE_PGUP 0x4b         // RESTORE
 
 static uint8_t usb_down[32];    // a bit a usage
 static uint8_t usb_mods;
 static bool swapped;            // controller 1 on port 1 (else port 2)
-static bool want_view, want_reset;
+static bool want_view, want_reset, want_std;
+static cvhome_t std_held;       // the keys for PAL <-> NTSC, timed as the menu's are
+static bool std_done;           // they have done it: let go first
 
 void c64in_init(void)
 {
@@ -95,12 +98,16 @@ void c64in_key(const cvkey_t *k)
         case USAGE_F9: swapped = !swapped; break;
         case USAGE_F10: want_view = true; break;
         case USAGE_F11: case USAGE_PGUP: cpu_async_nmi(); break;
-        case USAGE_F12: want_reset = true; break;
+        case USAGE_F12:
+            if (k->mods & CVKEY_CTRL) want_std = true;
+            else want_reset = true;
+            break;
     }
 }
 
 bool c64in_take_view(void) { bool v = want_view; want_view = false; return v; }
 bool c64in_take_reset(void) { bool v = want_reset; want_reset = false; return v; }
+bool c64in_take_std(void) { bool v = want_std; want_std = false; return v; }
 
 // a keypad key (cvinput.h's numbers: 0-9, 10 *, 11 #) -> matrix key
 static uint8_t keypad_key(int key)
@@ -131,6 +138,8 @@ static uint8_t console_joy(uint8_t joy, uint8_t fire)
     if (!(fire & 1)) j &= ~0x10;    // left fire
     return j;
 }
+
+#define PAD_STD (GP_L | GP_R | GP_MINUS)
 
 static uint8_t pad_joy(const gamepad_t *p, uint32_t dirs)
 {
@@ -164,6 +173,7 @@ void c64in_frame(const c64in_frame_t *f)
     // joystick, the right fire SPACE, the keypad keys
     static int8_t last_key[2] = {-1, -1};
     static uint32_t last_pad[2];
+    bool std_keys = false;                      // all of PAL <-> NTSC's keys are down
     uint8_t port_a = 0xff, port_b = 0xff;      // controller 1's port, controller 2's
     for (int c = 0; c < 2; c++) {
         if (!f->have[c]) continue;
@@ -171,6 +181,10 @@ void c64in_frame(const c64in_frame_t *f)
             if (f->key[c] == 9) swapped = !swapped;
             if (f->key[c] == 8) want_view = true;
             last_key[c] = f->key[c];
+        }
+        if (c == 0 && !(f->fire[c] & 3) && f->key[c] == 11) {   // both fires and #
+            std_keys = true;
+            continue;
         }
         uint8_t j = console_joy(f->joy[c], f->fire[c]);
         if (c == 0) port_a &= j;
@@ -183,10 +197,15 @@ void c64in_frame(const c64in_frame_t *f)
     for (int n = 0; n < 2; n++) {
         if (!f->pad_ok[n]) continue;
         const gamepad_t *p = &f->pad[n];
+        const uint32_t b = p->buttons;
+        if ((b & PAD_STD) == PAD_STD) {
+            std_keys = true;
+            last_pad[n] = b;
+            continue;
+        }
         const uint8_t j = pad_joy(p, f->pad_dirs[n]);
         if (n == 0) port_a &= j;
         else port_b &= j;
-        const uint32_t b = p->buttons;
         if ((b & ~last_pad[n]) & GP_HOME) swapped = !swapped;
         last_pad[n] = b;
         if (b & (GP_WEST | GP_ZR)) press(m, rv, C64_SPACE);
@@ -197,6 +216,10 @@ void c64in_frame(const c64in_frame_t *f)
         if (b & GP_R) press(m, rv, C64_F5);
         if (b & GP_ZL) press(m, rv, C64_F7);
     }
+
+    const bool held = cvhome_step(&std_held, f->now_us, std_keys);
+    if (!std_held.on) std_done = false;
+    if (held && !std_done) want_std = std_done = true;
 
     memcpy(cia1_key_matrix, m, 8);
     memcpy(cia1_rev_matrix, rv, 8);

@@ -4,7 +4,8 @@
 // C64: a Commodore 64 for the ColecoVision, for cartridge games.
 //
 // Frodo's line-based C64 (vendor/frodo, from frank-c64) runs on core 0, a
-// list's time of it (16,443 of its cycles, 261 raster lines) for each TV
+// list's time of it (PAL: 16,443 of its cycles, 261 raster lines; NTSC:
+// 17,067, 262 and a half) for each TV
 // frame. At each of its VBLANKs, if the console has the last picture, what
 // changed is made into the console's bitmap (screen.c, a quarter of the
 // screen at most each VBLANK); each list carries the sound chip's bytes
@@ -34,6 +35,7 @@
 #include "handoff.h"
 #include "input.h"
 #include "machine.h"
+#include "palntsc.h"
 #include "screen.h"
 #include "sid.h"
 
@@ -44,8 +46,10 @@
 #endif
 
 // a list's time in the C64's cycles, << 16: a TV frame (262 x 228 of the
-// console's 3,579,545 Hz) at 985,248 Hz
-#define LIST_CYCLES_Q16 ((uint64_t)262 * 228 * C64_CLOCK_HZ * 65536 / 3579545)
+// console's 3,579,545 Hz) at the C64's clock, 985,248 Hz or 1,022,727
+#define TV_T  ((uint64_t)262 * 228)
+#define TV_HZ 3579545
+static uint64_t list_cycles_q16(void) { return TV_T * c64_timing.clock_hz * 65536 / TV_HZ; }
 
 static arc_screen_t screen;
 static arc_heal_t heal;
@@ -177,6 +181,42 @@ static void prg_start(void) {
     c64_ram[0xc6] = (uint8_t)len;
 }
 
+// ---- PAL and NTSC --------------------------------------------------------------------------
+// The card's reads while a choice is saved: making the file can look
+// through a big card's FAT, and the console and RESET want their turn
+// meanwhile. (RESET between two sectors is a power cut to the card:
+// palntsc.c and fs_create() are safe with one anywhere.)
+static bool read_and_serve(uint32_t lba, uint8_t *buf) {
+    static uint8_t n;
+    if ((++n & 7) == 0) service();
+    return cvsd_read(lba, buf);
+}
+
+static void std_page(const char *l2) {
+    memset(page, ARC_BLACK, ARC_W * ARC_H);
+    page_text(3, 3, "C64", 11);
+    page_text(3, 6, c64_timing.ntsc ? "NTSC, 60 PICTURES A SECOND" : "PAL, 50 PICTURES A SECOND", 15);
+    if (l2) page_text(3, 8, l2, 14);
+    page_show();
+}
+
+// the other of PAL and NTSC, said on the screen for a second and a half and
+// saved for the game. The C64 starts again after it.
+#define STD_PAGE_US 1500000
+static void std_switch(const char *path, uint32_t size) {
+    const uint32_t t0 = time_us_32();
+    c64_set_ntsc(!c64_timing.ntsc);
+    std_page(NULL);
+    bool saved = false;
+    if (cvsd_card_in()) {
+        fs.read = read_and_serve;
+        saved = palntsc_save(&fs, cvsd_write, path, size, c64_timing.ntsc);
+        fs.read = cvsd_read;
+    }
+    if (!saved) std_page("NOT SAVED ON THE CARD");
+    while (time_us_32() - t0 < STD_PAGE_US) send(arc_screen_plain_list(&screen, list, quiet, 10));
+}
+
 // ---- the picture, at each VBLANK ---------------------------------------------------------
 static uint32_t pictures;
 
@@ -213,6 +253,10 @@ int main(void) {
     } else if (!cvsd_card_in() || !cvsd_init() || fs_mount(&fs, cvsd_read) != FS_OK) {
         stop("NO CARD", NULL, NULL, "C64: no card");
     }
+
+    static char game_path[sizeof b->path];      // ("": BASIC)
+    if (game_have) memcpy(game_path, b->path, sizeof game_path);
+    const uint32_t game_size = game_have ? (uint32_t)game_f.size : 0;
 
     // the ROMs
     struct {
@@ -260,6 +304,10 @@ int main(void) {
         }
     }
 
+    // PAL or NTSC: as it was last chosen, or by the file's name
+    const palntsc_t chosen = palntsc_load(&fs, game_path, game_size);
+    c64_set_ntsc(chosen == PALNTSC_NONE ? palntsc_by_name(game_path) : chosen == PALNTSC_NTSC);
+
     c64_power();
     {
         static char note[48];
@@ -269,10 +317,11 @@ int main(void) {
     }
 
     // the loop: a list at a time
-    const uint64_t start = c64_cycles;
+    uint64_t start = c64_cycles, list_q16 = list_cycles_q16();
     uint32_t lists = 0, t_note = time_us_32(), frames_was = c64_frames, pics_was = 0;
     uint8_t psg[11], noise_was = 0;
     bool prg_pending = game_have && game_is_prg;
+    uint32_t prg_from = c64_frames;             // the C64 started here
     arc_late_start(&late, cvf_frames(), cvf_waiting());
     for (;;) {
         service();
@@ -287,16 +336,31 @@ int main(void) {
         in.key[1] = (int8_t)cvin_decode_key(lines);
         for (int n = 0; n < 2; n++)
             if ((in.pad_ok[n] = cvusb_pad(n, &in.pad[n]))) in.pad_dirs[n] = cvusb_pad_dirs(&in.pad[n]);
+        in.now_us = time_us_32();
         c64in_frame(&in);
         if (c64in_take_view()) screen_toggle_view();
         if (c64in_take_reset()) {
             c64_reset();
             prg_pending = game_have && game_is_prg;
+            prg_from = c64_frames;
+        }
+        if (c64in_take_std()) {                 // PAL <-> NTSC: the C64 off and on again
+            std_switch(game_path, game_size);
+            c64_power();
+            arc_heal_init(&heal);
+            start = c64_cycles;
+            list_q16 = list_cycles_q16();
+            lists = 0;
+            prg_pending = game_have && game_is_prg;
+            prg_from = frames_was = c64_frames;
+            pics_was = pictures;
+            t_note = time_us_32();
+            arc_late_start(&late, cvf_frames(), cvf_waiting());
         }
 
         lists++;
-        c64_run_to(start + ((uint64_t)lists * LIST_CYCLES_Q16 >> 16), on_vblank);
-        if (prg_pending && c64_frames >= 100) {     // BASIC is up by now (2 s)
+        c64_run_to(start + ((uint64_t)lists * list_q16 >> 16), on_vblank);
+        if (prg_pending && c64_frames - prg_from >= 2u * c64_timing.hz) {      // BASIC is up by now (2 s)
             prg_start();
             prg_pending = false;
         }
@@ -311,9 +375,11 @@ int main(void) {
 
         const uint32_t now = time_us_32();
         if (now - t_note >= 1000000) {
-            // C64 frames a second (50 is full speed), pictures sent, lists the console ran again
+            // C64 frames a second (full speed: 50 PAL, 60 NTSC), pictures sent, lists the console ran
+            // again (the menu shows 30 characters)
             static char note[80];
-            snprintf(note, sizeof note, "C64 %lu/s %lu pics %lu late", (unsigned long)(c64_frames - frames_was),
+            snprintf(note, sizeof note, "C64 %s %lu/s %lu pics %lu late", c64_timing.ntsc ? "NTSC" : "PAL",
+                     (unsigned long)(c64_frames - frames_was),
                      (unsigned long)(pictures - pics_was), (unsigned long)arc_late(&late, cvf_frames(), cvf_waiting()));
             cvf_note(note);
             frames_was = c64_frames;

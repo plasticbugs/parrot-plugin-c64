@@ -276,6 +276,21 @@ c64() {
     run "$name" "$kit/src" --vendor '../vendor/frodo/*.c' --include ../vendor/frodo \
         --src ../lib/arcade/arclist.c --src ../lib/arcade/arcscreen.c --src ../lib/scalen/scalen.c "$@"
 }
+# PAL or NTSC for each game (src/palntsc.c), on card images here: the file
+# name rules, the choices saved, and the power cut at each write
+if wanted c64-palntsc; then
+    echo c64-palntsc
+    if ${CC:-cc} -std=gnu11 -g -O1 -Wall -Wextra -fsanitize=address,undefined -o "$out/palntsc" "$kit/test/palntsc.c" \
+        "$kit/src/palntsc.c" "$kit/sdk/firmware/revc/sdplayer/fsro.c" 2>"$out/palntsc.log"; then
+        for spec in "MS-DOS FAT16:MBRSPUD:pn16" "MS-DOS FAT32:MBRSPUD:pn32" "ExFAT:MBRSPUD:pnex"; do
+            mac_only "$spec" && continue
+            echo "  ${spec%%:*}"
+            card "$spec"
+            "$out/palntsc" "$out/card-${spec##*:}.cdr" "$out/card-${spec##*:}out.cdr" || status=1
+            card_fsck "${spec##*:}out" "${spec%%:*}"
+        done
+    else echo "  the Mac build FAILED:"; head -20 "$out/palntsc.log"; status=1; fi
+fi
 # No ROMs or games here. Without the C64's ROMs the plugin says which are
 # missing; with them (C64_BIOS=folder of C64_Kernal.bin, C64_Basic.bin and
 # C64_Chargen.bin) it starts BASIC, runs a program made here, and a game
@@ -294,12 +309,36 @@ if wanted c64-basic; then
             "$C64_BIOS/C64_Basic.bin=/BIOS/C64_Basic.bin" "$C64_BIOS/C64_Chargen.bin=/BIOS/C64_Chargen.bin" \
             "$out/red.prg=/C64/RED.PRG"
         PC_CARD=$out/card-c64.cdr PC_END=3000 PC_SCRIPT="1500:keydown=0B 1600:keyup=0B 1700:keydown=0C 1800:keyup=0C 2000:key=5 2100:key=" \
-            c64 c64-basic 'note "C64 [0-9]+/s'
+            c64 c64-basic 'note "C64 PAL [0-9]+/s'
         PC_CARD=$out/card-c64.cdr PC_OPEN=/C64/RED.PRG PC_END=4000 \
             PC_NEED0=/BIOS/C64_Kernal.bin PC_NEED1=/BIOS/C64_Basic.bin PC_NEED2=/BIOS/C64_Chargen.bin \
-            c64 c64-prg 'note "C64 [0-9]+/s'
+            c64 c64-prg 'note "C64 PAL [0-9]+/s'
     else
         echo "c64-basic (skipped: C64_BIOS isn't set)"
+    fi
+fi
+# PAL <-> NTSC with each of the keys, the choice there the next time (the
+# same card, cpN: BASIC, a program), and what the file's name says
+if wanted c64-std; then
+    if [ -n "$C64_BIOS" ]; then
+        printf '\000\300\251\002\215\040\320\215\041\320\114\010\300' > "$out/red.prg"
+        card "MS-DOS FAT32:MBRSPUD:c64std" "$C64_BIOS/C64_Kernal.bin=/BIOS/C64_Kernal.bin" \
+            "$C64_BIOS/C64_Basic.bin=/BIOS/C64_Basic.bin" "$C64_BIOS/C64_Chargen.bin=/BIOS/C64_Chargen.bin" \
+            "$out/red.prg=/C64/Red.prg" "$out/red.prg=/C64/Red (USA).prg"
+        # BASIC: the console's keys (held on: once only), F12, Ctrl+F12 twice, a pad's
+        PC_CARD=$out/card-c64std.cdr PC_END=17000 \
+            PC_SCRIPT="1000:joy=fire+fire2 1050:key=# 2700:key= 2750:joy= 4500:joy=fire+fire2 4550:key=# 9000:key= 9050:joy= 10000:keydown=45 10100:keyup=45 10500:mods=01 10600:keydown=45 10700:keyup=45 13000:keydown=45 13100:keyup=45 13200:mods=0 15000:snap=ntsc" \
+            c64 c64-std-basic 'note "C64 PAL [0-9]+/s' 'note "C64 NTSC [0-9]+/s'
+        PC_CARD=$out/card-c64std.cdr PC_END=3000 c64 c64-std-again 'note "C64 NTSC' '!note "C64 PAL'
+        PC_CARD=$out/card-c64std.cdr PC_END=6000 PC_SCRIPT="1000:pad= 1100:pad=l+r+minus 3500:pad=" c64 c64-std-pad 'note "C64 NTSC' 'note "C64 PAL'
+        PC_CARD=$out/card-c64std.cdr PC_END=3000 c64 c64-std-pal 'note "C64 PAL' '!note "C64 NTSC'
+        PC_CARD=$out/card-c64std.cdr PC_OPEN="/C64/Red (USA).prg" PC_END=8000 PC_SCRIPT="4500:keydown=45 4600:keyup=45" \
+            c64 c64-std-usa 'note "C64 NTSC' '!note "C64 PAL'
+        PC_CARD=$out/card-c64std.cdr PC_OPEN=/C64/Red.prg PC_END=9000 PC_SCRIPT="1800:mods=01 1900:keydown=45 2000:keyup=45 2100:snap=page" \
+            c64 c64-std-prg 'note "C64 PAL' 'note "C64 NTSC'
+        card_fsck c64std "MS-DOS FAT32"
+    else
+        echo "c64-std (skipped: C64_BIOS isn't set)"
     fi
 fi
 if wanted c64-crt; then
@@ -310,7 +349,7 @@ if wanted c64-crt; then
         PC_CARD=$out/card-c64crt.cdr PC_OPEN=/C64/GAME.CRT PC_END=${C64_MS:-20000} \
             PC_NEED0=/BIOS/C64_Kernal.bin PC_NEED1=/BIOS/C64_Basic.bin PC_NEED2=/BIOS/C64_Chargen.bin \
             PC_SCRIPT="6000:key=1 6100:key= 7000:joy=fire 7100:joy= 8000:key=2 8100:key= 12000:joy=fire 12100:joy= 13000:joy=right 15000:joy=" \
-            c64 c64-crt 'note "C64 [0-9]+/s'
+            c64 c64-crt "note \"C64 ${C64_STD:-PAL} [0-9]+/s"
     else
         echo "c64-crt (skipped: C64_BIOS and C64_CRT aren't both set)"
     fi

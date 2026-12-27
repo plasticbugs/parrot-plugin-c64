@@ -34,6 +34,9 @@ What changed, apart from the C:
   each line of the 320 x 200 window to the plugin (`vic_line_out`). The
   extended colour mode reads its four background colours from an array:
   FRANK C64 found them by their order in a struct.
+- The timing is PAL or NTSC while it runs (`c64_timing`), where FRANK C64
+  has PAL alone: the clock, the lines a frame, the cycles a line and those
+  a Bad Line leaves.
 - Cartridges are read from a `.crt` file into memory the plugin gives
   (the cart's PSRAM). EasyFlash (its RAM, but not saving to its flash)
   is FRANK C64's. Plain Ultimax cartridges are new, and the `.crt`

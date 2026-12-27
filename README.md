@@ -17,6 +17,7 @@ On the console's controllers:
 - Keypad #: RETURN
 - Keypad 9: swap joystick ports
 - Keypad 8: whole picture or close-up
+- Both fire buttons and # held for 2 seconds: PAL or NTSC
 - RESET, or both fire buttons and \* held for 2 seconds: back to the cart's menu
 
 Controller 1 is joystick port 2, the one most games use, and controller 2
@@ -31,6 +32,7 @@ On a USB game pad:
 - Plus: F1. L: F3. R: F5. ZL: F7
 - Minus: RUN/STOP
 - Home: swap joystick ports
+- L, R and Select (Minus) held for 2 seconds: PAL or NTSC
 - Select and Start held for 2 seconds: back to the menu
 
 A USB keyboard is the C64's keyboard, with the keys where the C64 has
@@ -43,6 +45,30 @@ them on a US layout:
 - F10: whole picture or close-up
 - F11 or Page Up: RESTORE
 - F12: reset the C64
+- Ctrl+F12: PAL or NTSC
+
+## PAL and NTSC
+
+A C64 is PAL (Europe, 50 pictures a second) or NTSC (North America, 60).
+The plugin is a PAL C64 unless you change it. Most games were made for
+PAL. An NTSC C64 suits games made in North America, and scrolling is
+smoother on a ColecoVision, which shows 60 pictures a second too.
+
+Changing it starts the game again from the beginning, and the screen says
+which one is on. Some PAL games are too fast on an NTSC C64, flicker,
+or don't run at all, as on a real one. Change it back for those.
+
+The choice is kept for each game, in `/C64/PALNTSC.SAV` on the card. It
+has room for a few hundred games and then drops the oldest. Moving or
+renaming a game forgets its choice, and deleting the file forgets them
+all.
+
+Until you choose, the file's name decides:
+
+- `NTSC` as a word in the name is NTSC.
+- `(USA)`, `(US)` or `(U)` alone in brackets, round or square, is NTSC.
+- `PAL` or `fixed` in the name, `(Europe)` or `(UK)`, and any other name
+  are PAL.
 
 ## What it needs
 
@@ -76,8 +102,8 @@ sampled speech and drums are mostly silent.
 
 ## Speed
 
-The C64 runs at its full PAL speed, 50 frames a second, on the cart's
-150 MHz. The picture is sent as fast as the console takes it, so a game
+The C64 runs at its full speed on the cart's 150 MHz, 50 frames a second
+for PAL and 60 for NTSC. The picture is sent as fast as the console takes it, so a game
 that scrolls the whole screen shows fewer pictures a second than it
 draws.
 
@@ -119,10 +145,13 @@ That makes `build/C64.CVP`.
 - `vendor/frodo/`: the C64 (6510, VIC-II, CIAs, cartridges), Frodo's
   line-based core as FRANK C64 has it, in C. See its VENDORED.md.
 - `src/`: the plugin. `screen.c` fits the picture, `sid.c` the sound,
-  `input.c` the controls, `machine.c` runs the C64 a line at a time.
+  `input.c` the controls, `machine.c` runs the C64 a line at a time, and
+  `palntsc.c` keeps PAL or NTSC for each game.
 - `test/run.sh c64 c64-basic c64-crt` tries it on a model of the
   console. Without ROMs it checks the page that asks for them. With
   `C64_BIOS=folder` (the three ROM files) it starts BASIC and runs a
   small program, and with `C64_CRT=game.crt` too, a cartridge.
+  `c64-std` tries PAL and NTSC, and `c64-palntsc` the file that keeps the
+  choice.
 - `test/bench.c` is the speed bench for `tools/armcount` (its header
   has the commands).

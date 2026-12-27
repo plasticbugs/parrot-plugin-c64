@@ -17,12 +17,14 @@
 //
 // The controller: fire pressed for 4 lists in every 50 and the stick moved
 // about, so a game gets past its title and plays. With -DBENCH_KEYS, F1,
-// 1, RETURN and SPACE in turn too (some titles want them).
+// 1, RETURN and SPACE in turn too (some titles want them). With
+// -DBENCH_NTSC the C64 is an NTSC one.
 //
 // On the computer (tools/armcount/host.sh, the same files and options):
 // BENCH_DATA=ROMS as --load bench_data, BENCH_CRT=GAME.crt for the
 // cartridge, BENCH_LISTS=N lists, BENCH_SHOT=FILE the console's picture
-// at the end (256 x 192 TMS9918 colours, a byte each), and
+// at the end (256 x 192 TMS9918 colours, a byte each), BENCH_NTSC=1 an
+// NTSC C64, and
 // BENCH_KEY=LIST:KEY,... keypad keys at those lists in place of the
 // script above (-1 fire, -2 up).
 #include <stdint.h>
@@ -43,7 +45,7 @@
 
 uint8_t bench_data[20480];
 
-#define LIST_CYCLES_Q16 ((uint64_t)262 * 228 * C64_CLOCK_HZ * 65536 / 3579545)
+#define LIST_CYCLES_Q16 ((uint64_t)262 * 228 * c64_timing.clock_hz * 65536 / 3579545)
 
 static arc_screen_t screen;
 static arc_heal_t heal;
@@ -176,6 +178,12 @@ int main(void) {
         (void)ok;
 #endif
     }
+#ifdef BENCH_NTSC
+    c64_set_ntsc(true);
+#endif
+#ifdef BENCH_HOST
+    if (getenv("BENCH_NTSC")) c64_set_ntsc(true);
+#endif
     c64_power();
     start = c64_cycles;
     for (;;) {

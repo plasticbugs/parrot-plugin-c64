@@ -18,6 +18,9 @@
 // USB keyboard: the C64's keys where they are on a C64; Esc RUN/STOP, Tab
 // CTRL, Alt C=, Home CLR/HOME, End the pound sign, F1-F8 as on the C64,
 // F9 swap ports, F10 picture, F11 or Page Up RESTORE, F12 reset.
+// PAL <-> NTSC: controller 1's two fires and # held for 2 seconds, a pad's L,
+// R and Select held for 2 seconds, or Ctrl+F12. While all three are down the
+// C64 sees nothing from that controller or pad.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -30,6 +33,7 @@ typedef struct {
     bool pad_ok[2];
     gamepad_t pad[2];
     uint32_t pad_dirs[2];
+    uint32_t now_us;                    // the time, for the keys that are held
 } c64in_frame_t;
 
 void c64in_init(void);
@@ -38,3 +42,4 @@ void c64in_frame(const c64in_frame_t *f);   // once a list: into the CIA
 bool c64in_swapped(void);
 bool c64in_take_view(void);             // the view key was pressed (once)
 bool c64in_take_reset(void);
+bool c64in_take_std(void);              // PAL <-> NTSC was asked for (once each time the keys are held)

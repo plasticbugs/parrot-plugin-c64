@@ -662,10 +662,10 @@ static inline void fill(uint8_t *p, uint8_t c, unsigned n) { memset(p, c, n); }
 
 unsigned C64_HOT vic_emulate_line(int *ret_cycles_left)
 {
-	int cycles_left = PREF_NORMAL_CYCLES;
+	int cycles_left = c64_timing.line_cycles;
 	unsigned raster = raster_y + 1u;
 
-	if (raster == TOTAL_RASTERS) {	// next frame
+	if (raster == c64_timing.rasters) {	// next frame
 		raster = 0;
 		vc_base = 0;
 		lp_triggered = false;
@@ -689,7 +689,7 @@ unsigned C64_HOT vic_emulate_line(int *ret_cycles_left)
 		// Bad Line: fetch the matrix and colour lines
 		if (raster >= FIRST_DMA_LINE && raster <= LAST_DMA_LINE && ((raster & 7) == y_scroll) && bad_lines_enabled) {
 			display_state = true;
-			cycles_left = PREF_BADLINE_CYCLES;
+			cycles_left = c64_timing.bad_line_cycles;
 			rc = 0;
 			const uint8_t *mbp = matrix_base + vc;
 			const uint8_t *crp = c64_color + vc;

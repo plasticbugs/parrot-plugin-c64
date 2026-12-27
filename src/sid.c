@@ -6,8 +6,8 @@
 // counts it, and at each list the three voices become the sound chip's
 // three tones (or its noise), with the SID's pitch and the envelope's level.
 //
-//   pitch    the SID's 16-bit frequency, F * 985248 / 2^24 Hz (PAL), as
-//            the SN76489's 10-bit divider; below the chip's lowest note
+//   pitch    the SID's 16-bit frequency, F * the C64's clock / 2^24 Hz (4% higher
+//            on NTSC), as the SN76489's 10-bit divider; below the chip's lowest note
 //            (109 Hz) an octave up, as many as it takes
 //   level    envelope (0-255) x master volume ($D418, 0-15), in the
 //            chip's 2 dB steps
@@ -189,8 +189,8 @@ static void make_tables(void)
 static uint16_t divider(uint32_t f)
 {
     if (!f) return 0;
-    // N = SN_CLOCK / 32 / (F * 985248 / 2^24)
-    uint32_t n = (uint32_t)(((uint64_t)SN_CLOCK << 24) / ((uint64_t)32 * C64_CLOCK_HZ * f));
+    // N = SN_CLOCK / 32 / (F * the C64's clock / 2^24)
+    uint32_t n = (uint32_t)(((uint64_t)SN_CLOCK << 24) / ((uint64_t)32 * c64_timing.clock_hz * f));
     while (n > 1023) n >>= 1;               // too low for the chip: an octave up
     return n ? (uint16_t)n : 1;
 }
@@ -243,7 +243,7 @@ int sid_psg(uint8_t *psg, uint8_t *noise_ctl)
     uint8_t ctl = 0xe4;                                     // white, N/512
     if (noise_from >= 0) {
         const uint32_t f = regs[7 * noise_from] | regs[7 * noise_from + 1] << 8;
-        const uint32_t hz16 = (uint32_t)(((uint64_t)f * C64_CLOCK_HZ * 16) >> 24);
+        const uint32_t hz16 = (uint32_t)(((uint64_t)f * c64_timing.clock_hz * 16) >> 24);
         ctl = hz16 >= 5000 ? 0xe4 : hz16 >= 2500 ? 0xe5 : 0xe6;     // 6991, 3496, 1748 Hz
     }
     *noise_ctl = ctl;

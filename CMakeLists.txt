@@ -17,7 +17,7 @@ set(BUILD_EPOCH 1796688000)
 set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
-add_executable(c64 src/main.c src/machine.c src/screen.c src/sid.c src/input.c
+add_executable(c64 src/main.c src/machine.c src/screen.c src/sid.c src/input.c src/palntsc.c
     vendor/frodo/cpu.c vendor/frodo/vic.c vendor/frodo/cia.c vendor/frodo/cart.c
     ${PARROTCART_DIR}/lib/arcade/arclist.c ${PARROTCART_DIR}/lib/arcade/arcscreen.c
     ${PARROTCART_DIR}/lib/scalen/scalen.c)
@@ -39,7 +39,7 @@ cvcart_features(c64 PADS KEYBOARD PSRAM CARD)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(c64 ID parrotcart.c64 NAME "C64" VERSION 0.1.2 BY "Parrot Cart"
+cvcart_plugin(c64 ID parrotcart.c64 NAME "C64" VERSION 0.1.3 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE C64.CVP
               HOME /C64 OPENS .crt .prg FILE_ICON src/file_icon.txt
               USES standalone

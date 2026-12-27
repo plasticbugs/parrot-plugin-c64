@@ -14,6 +14,9 @@ extern uint64_t c64_cycles;                    // since the power came on
 extern uint32_t c64_frames;                    // VBLANKs
 
 void c64_power(void);                          // ROMs and cartridge in place first
+// PAL (the start) or NTSC: c64_power() after it, as the KERNAL looks which
+// it is only when it starts ($02A6)
+void c64_set_ntsc(bool ntsc);
 void c64_reset(void);
 // run until c64_cycles reaches target, calling vblank() at each VBLANK
 // (the picture in c64_fb is whole then); true if there was one
