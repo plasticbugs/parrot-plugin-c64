@@ -136,7 +136,11 @@ static void names(void)
         {"/C64/().crt", false}, {"/C64/NTSC", true}, {"", false},
     };
     for (size_t i = 0; i < sizeof t / sizeof *t; i++)
-        CHECK(palntsc_by_name(t[i].name) == t[i].ntsc, "%s isn't %s", t[i].name, t[i].ntsc ? "NTSC" : "PAL");
+        CHECK((palntsc_by_name(t[i].name) == PALNTSC_NTSC) == t[i].ntsc, "%s isn't %s", t[i].name, t[i].ntsc ? "NTSC" : "PAL");
+    static const char *const pal[] = {"/C64/Game (Europe).crt", "/C64/Game (PAL).crt", "/C64/Game [NTSC fixed].crt", "/C64/Game (USA, Europe).crt", "/C64/Game (UK) (NTSC).crt"};
+    static const char *const none[] = {"/C64/Game.crt", "/C64/MULE (1983)(Electronic Arts).prg", "/C64/Game (US Gold).crt", "/C64/Agent USA.crt", "/PAL/Game.crt", ""};
+    for (size_t i = 0; i < sizeof pal / sizeof *pal; i++) CHECK(palntsc_by_name(pal[i]) == PALNTSC_PAL, "%s doesn't say PAL", pal[i]);
+    for (size_t i = 0; i < sizeof none / sizeof *none; i++) CHECK(palntsc_by_name(none[i]) == PALNTSC_NONE, "%s says something", none[i]);
     printf("  %u file names\n", (unsigned)(sizeof t / sizeof *t));
 }
 
@@ -186,6 +190,12 @@ int main(int argc, char **argv)
     CHECK(palntsc_save(&fs, wr, "/C64/Sound.crt", 5, false) && tones_load(&fs, "/C64/Sound.crt", 5), "PAL forgot the tones");
     CHECK(tones_save(&fs, wr, "/C64/Sound.crt", 5, false) && !tones_load(&fs, "/C64/Sound.crt", 5), "samples not kept");
     CHECK(palntsc_load(&fs, "/C64/Sound.crt", 5) == PALNTSC_PAL, "the sound's choice changed PAL");
+    // the choice for all the games that don't say: its own, and never dropped below
+    CHECK(palntsc_rest_load(&fs) == PALNTSC_NONE, "a choice for the rest before any");
+    CHECK(palntsc_rest_save(&fs, wr, true) && palntsc_rest_load(&fs) == PALNTSC_NTSC, "NTSC for the rest not kept");
+    CHECK(palntsc_load(&fs, "/C64/New.crt", 9) == PALNTSC_NONE && palntsc_load(&fs, "", 0) == PALNTSC_NTSC, "it changed a game's");
+    CHECK(palntsc_rest_save(&fs, wr, false) && palntsc_rest_load(&fs) == PALNTSC_PAL, "PAL for the rest not kept");
+    CHECK(palntsc_rest_save(&fs, wr, true), "NTSC for the rest not saved again");
     int got = 0;
     for (int i = 0; i < 2000; i++) {
         undone = 0;
@@ -198,8 +208,9 @@ int main(int argc, char **argv)
         CHECK(p == PALNTSC_NONE ? i < 1700 : p == (palntsc_t)(i % 3 == 0), "%s reads %d", path, p);
         got += p != PALNTSC_NONE;
     }
+    CHECK(palntsc_rest_load(&fs) == PALNTSC_NTSC, "2,000 games pushed out the choice for the rest");
     printf("  2000 games saved, the newest %d kept\n", got);
-    CHECK(got == 8 * 62, "%d kept", got);
+    CHECK(got == 8 * 62 - 1, "%d kept", got);
     CHECK(fs_find(&fs, "/C64/PALNTSC.SAV", &d) == FS_OK && d.size == 8192, "the file's size");
     CHECK(palntsc_save(&fs, wr, "/C64/Other.crt", 7, true), "not saved");
     every_cut("a full table", "/C64/New.crt", 9, true, false);

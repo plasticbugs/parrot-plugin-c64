@@ -1,12 +1,7 @@
-Changes since 0.1.2:
+Changes since 0.1.4:
 
-- The sound is much closer to a real C64's. It now plays as samples, with the low notes, waveforms, filters and sampled speech that were missing.
-- Samples slow the picture down in busy games. Both fire buttons and 5 (L, R and ZL on a USB pad, Ctrl+F10 on a keyboard) change to the console's tones and back. The choice is kept for each game.
-- With tones, low notes keep their tune better than before.
-- Speech and music that games play with the C64's timers run at the right speed.
-- The C64 can be PAL or NTSC. Hold both fire buttons and # for 2 seconds (L, R and Select on a USB pad, Ctrl+F12 on a keyboard) to change it. The game starts again.
-- The choice is kept for each game, in /C64/PALNTSC.SAV on the card.
-- A game with (USA), (U) or NTSC in its file name starts as NTSC. Everything else starts as PAL, as before.
-- F12 with a .prg open loads and runs the program again.
+- Choose once whether games with no PAL or NTSC in their name start as PAL or NTSC. The plugin asks when you open one. Press 1 for PAL or 2 for NTSC (L or R on a USB pad).
+- A game marked USA, Europe, PAL or NTSC still starts as its name says, and a game you changed yourself stays as you left it.
+- The page you see when you change a game between PAL and NTSC stays up a little longer, and has the same choice.
 
-Source: https://github.com/plasticbugs/parrot-plugin-c64/tree/v0.1.4
+Source: https://github.com/plasticbugs/parrot-plugin-c64/tree/v0.1.5

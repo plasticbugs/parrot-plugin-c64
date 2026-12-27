@@ -42,6 +42,7 @@ void c64in_init(void);
 void c64in_key(const cvkey_t *k);       // each USB key event
 void c64in_frame(const c64in_frame_t *f);   // once a list: into the CIA
 bool c64in_swapped(void);
+bool c64in_usb_down(uint8_t usage);     // a USB key, by its HID usage
 bool c64in_take_view(void);             // the view key was pressed (once)
 bool c64in_take_reset(void);
 bool c64in_take_std(void);              // PAL <-> NTSC was asked for (once each time the keys are held)

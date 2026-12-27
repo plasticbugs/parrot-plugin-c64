@@ -318,7 +318,7 @@ if wanted c64-basic; then
             "$out/red.prg=/C64/RED.PRG"
         PC_CARD=$out/card-c64.cdr PC_END=3000 PC_SCRIPT="1500:keydown=0B 1600:keyup=0B 1700:keydown=0C 1800:keyup=0C 2000:key=5 2100:key=" \
             c64 c64-basic 'note "C64 PAL [0-9]+/s'
-        PC_CARD=$out/card-c64.cdr PC_OPEN=/C64/RED.PRG PC_END=4000 \
+        PC_CARD=$out/card-c64.cdr PC_OPEN=/C64/RED.PRG PC_END=9000 \
             PC_NEED0=/BIOS/C64_Kernal.bin PC_NEED1=/BIOS/C64_Basic.bin PC_NEED2=/BIOS/C64_Chargen.bin \
             c64 c64-prg 'note "C64 PAL [0-9]+/s'
     else
@@ -332,18 +332,32 @@ if wanted c64-std; then
         printf '\000\300\251\002\215\040\320\215\041\320\114\010\300' > "$out/red.prg"
         card "MS-DOS FAT32:MBRSPUD:c64std" "$C64_BIOS/C64_Kernal.bin=/BIOS/C64_Kernal.bin" \
             "$C64_BIOS/C64_Basic.bin=/BIOS/C64_Basic.bin" "$C64_BIOS/C64_Chargen.bin=/BIOS/C64_Chargen.bin" \
-            "$out/red.prg=/C64/Red.prg" "$out/red.prg=/C64/Red (USA).prg"
+            "$out/red.prg=/C64/Red.prg" "$out/red.prg=/C64/Red (USA).prg" \
+            "$out/red.prg=/C64/Red (Europe).prg" "$out/red.prg=/C64/Blue.prg"
         # BASIC: the console's keys (held on: once only), F12, Ctrl+F12 twice, a pad's
-        PC_CARD=$out/card-c64std.cdr PC_END=17000 \
-            PC_SCRIPT="1000:joy=fire+fire2 1050:key=# 2700:key= 2750:joy= 4500:joy=fire+fire2 4550:key=# 9000:key= 9050:joy= 10000:keydown=45 10100:keyup=45 10500:mods=01 10600:keydown=45 10700:keyup=45 13000:keydown=45 13100:keyup=45 13200:mods=0 15000:snap=ntsc" \
+        PC_CARD=$out/card-c64std.cdr PC_END=24000 \
+            PC_SCRIPT="1000:joy=fire+fire2 1050:key=# 2700:key= 2750:joy= 4500:joy=fire+fire2 4550:key=# 11500:key= 11550:joy= 12000:keydown=45 12100:keyup=45 12500:mods=01 12600:keydown=45 12700:keyup=45 18000:keydown=45 18100:keyup=45 18200:mods=0 23500:snap=ntsc" \
             c64 c64-std-basic 'note "C64 PAL [0-9]+/s' 'note "C64 NTSC [0-9]+/s'
         PC_CARD=$out/card-c64std.cdr PC_END=3000 c64 c64-std-again 'note "C64 NTSC' '!note "C64 PAL'
-        PC_CARD=$out/card-c64std.cdr PC_END=6000 PC_SCRIPT="1000:pad= 1100:pad=l+r+minus 3500:pad=" c64 c64-std-pad 'note "C64 NTSC' 'note "C64 PAL'
+        PC_CARD=$out/card-c64std.cdr PC_END=9000 PC_SCRIPT="1000:pad= 1100:pad=l+r+minus 3500:pad=" c64 c64-std-pad 'note "C64 NTSC' 'note "C64 PAL'
         PC_CARD=$out/card-c64std.cdr PC_END=3000 c64 c64-std-pal 'note "C64 PAL' '!note "C64 NTSC'
         PC_CARD=$out/card-c64std.cdr PC_OPEN="/C64/Red (USA).prg" PC_END=8000 PC_SCRIPT="4500:keydown=45 4600:keyup=45" \
             c64 c64-std-usa 'note "C64 NTSC' '!note "C64 PAL'
-        PC_CARD=$out/card-c64std.cdr PC_OPEN=/C64/Red.prg PC_END=9000 PC_SCRIPT="1800:mods=01 1900:keydown=45 2000:keyup=45 2100:snap=page" \
+        # a name that doesn't say: the page asks, and goes on by itself; fire skips it; 2 is
+        # NTSC for all of them; then no page, except for a game of its own choice
+        PC_CARD=$out/card-c64std.cdr PC_OPEN=/C64/Red.prg PC_END=9000 PC_SCRIPT="3000:snap=ask" \
+            c64 c64-rest-wait 'note "C64 PAL' '!note "C64 NTSC'
+        PC_CARD=$out/card-c64std.cdr PC_OPEN=/C64/Red.prg PC_END=4500 PC_SCRIPT="2000:joy=fire 2200:joy=" \
+            c64 c64-rest-fire 'note "C64 PAL' '!note "C64 NTSC'
+        PC_CARD=$out/card-c64std.cdr PC_OPEN=/C64/Red.prg PC_END=9000 PC_SCRIPT="2000:key=2 2300:key= 3000:snap=set" \
+            c64 c64-rest-ntsc 'note "C64 NTSC' '!note "C64 PAL'
+        PC_CARD=$out/card-c64std.cdr PC_OPEN=/C64/Blue.prg PC_END=3000 c64 c64-rest-kept 'note "C64 NTSC' '!note "C64 PAL'
+        PC_CARD=$out/card-c64std.cdr PC_OPEN="/C64/Red (Europe).prg" PC_END=3000 c64 c64-rest-europe 'note "C64 PAL' '!note "C64 NTSC'
+        # this one game to PAL, and with a pad's L all the others too
+        PC_CARD=$out/card-c64std.cdr PC_OPEN=/C64/Red.prg PC_END=11000 \
+            PC_SCRIPT="1000:pad= 1800:mods=01 1900:keydown=45 2000:keyup=45 2100:mods=0 3000:snap=page 3300:pad=l 3600:pad=" \
             c64 c64-std-prg 'note "C64 PAL' 'note "C64 NTSC'
+        PC_CARD=$out/card-c64std.cdr PC_OPEN=/C64/Blue.prg PC_END=3000 c64 c64-rest-pal 'note "C64 PAL' '!note "C64 NTSC'
         card_fsck c64std "MS-DOS FAT32"
     else
         echo "c64-std (skipped: C64_BIOS isn't set)"
@@ -362,7 +376,7 @@ if wanted c64-sound; then
             "$out/beep.prg=/C64/Beep.prg"
         PC_CARD=$out/card-c64snd.cdr PC_OPEN=/C64/Beep.prg PC_END=9000 PC_SCRIPT="5000:joy=fire+fire2 5050:key=5 5300:key= 5350:joy=" \
             c64 c64-sound 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late S"' 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late"'
-        PC_CARD=$out/card-c64snd.cdr PC_OPEN=/C64/Beep.prg PC_END=9000 PC_SCRIPT="1000:pad= 6000:pad=l+r+zl 6300:pad=" \
+        PC_CARD=$out/card-c64snd.cdr PC_OPEN=/C64/Beep.prg PC_END=14000 PC_SCRIPT="1000:pad= 3000:pad=l+r+zl 3300:pad= 9000:pad=l+r+zl 9300:pad=" \
             c64 c64-sound-kept 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late"' 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late S"'
         PC_CARD=$out/card-c64snd.cdr PC_OPEN=/C64/Beep.prg PC_END=9000 PC_SCRIPT="6000:mods=01 6100:keydown=43 6200:keyup=43 6300:mods=0" \
             c64 c64-sound-keyboard 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late S"' 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late"'

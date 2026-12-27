@@ -39,7 +39,7 @@ static bool has_word(const char *s, size_t n, const char *const *words)
     return false;
 }
 
-bool palntsc_by_name(const char *path)
+palntsc_t palntsc_by_name(const char *path)
 {
     static const char *const pal[] = {"PAL", "FIX", "FIXED", "NTSCFIX", "NTSCFIXED", NULL};
     static const char *const europe[] = {"EUROPE", "EUR", "EU", "E", "UK", NULL};
@@ -49,7 +49,7 @@ bool palntsc_by_name(const char *path)
     const char *s = slash ? slash + 1 : path;
     const char *dot = strrchr(s, '.');
     const size_t n = dot ? (size_t)(dot - s) : strlen(s);
-    if (has_word(s, n, pal)) return false;
+    if (has_word(s, n, pal)) return PALNTSC_PAL;
     bool usa_tag = false;
     for (size_t i = 0; i < n; i++) {            // each tag
         if (s[i] != '(' && s[i] != '[') continue;
@@ -57,11 +57,11 @@ bool palntsc_by_name(const char *path)
         size_t e = i + 1;
         while (e < n && s[e] != end) e++;
         if (e == n) break;
-        if (has_word(s + i + 1, e - i - 1, europe)) return false;
+        if (has_word(s + i + 1, e - i - 1, europe)) return PALNTSC_PAL;
         if (one_of(s + i + 1, e - i - 1, usa)) usa_tag = true;
         i = e;
     }
-    return usa_tag || has_word(s, n, ntsc);
+    return usa_tag || has_word(s, n, ntsc) ? PALNTSC_NTSC : PALNTSC_NONE;
 }
 
 // ---- the file -----------------------------------------------------------------------------
@@ -91,13 +91,14 @@ static uint64_t fnv(const void *p, size_t n, uint64_t h)
 #define FNV_START 0xCBF29CE484222325u
 
 // a game: its path in capitals and its size, never 0, bit 0 clear. what:
-// STD for PAL or NTSC, SOUND for samples or tones (a game of its own in the
+// STD for PAL or NTSC, REST for that of all the games that don't say, SOUND for samples or tones (a game of its own in the
 // table, so a file made before there was that choice is still good)
-enum { STD, SOUND };
+enum { STD, SOUND, REST };
 static uint64_t game_key(const char *path, uint32_t size, int what)
 {
     uint64_t h = fnv(&size, sizeof size, FNV_START);
     if (what == SOUND) h = fnv("sound", 5, h);
+    if (what == REST) h = fnv("the rest", 8, h);
     for (; *path; path++) {
         const char c = up(*path);
         h = fnv(&c, 1, h);
@@ -185,6 +186,8 @@ static bool save(fs_t *fs, const char *path, uint32_t size, int what, bool ntsc)
     if (t->game[0] == (key | ntsc)) return true;        // as it is
     int i = 0;
     while (i < GAMES - 1 && (t->game[i] & ~(uint64_t)1) != key) i++;    // its old place, or the oldest's
+    const uint64_t rest = game_key("", 0, REST);        // (never the one dropped)
+    if (i == GAMES - 1 && key != rest && (t->game[i] & ~(uint64_t)1) == rest) i--;
     memmove(&t->game[1], &t->game[0], (size_t)i * sizeof t->game[0]);
     t->game[0] = key | ntsc;
     memcpy(t->magic, MAGIC, 8);
@@ -194,6 +197,7 @@ static bool save(fs_t *fs, const char *path, uint32_t size, int what, bool ntsc)
 }
 
 palntsc_t palntsc_load(fs_t *fs, const char *path, uint32_t size) { return load(fs, path, size, STD); }
+palntsc_t palntsc_rest_load(fs_t *fs) { return load(fs, "", 0, REST); }
 bool tones_load(fs_t *fs, const char *path, uint32_t size) { return load(fs, path, size, SOUND) == 1; }
 
 static bool save_with(fs_t *fs, fs_write_fn wr, const char *path, uint32_t size, int what, bool bit)
@@ -207,6 +211,11 @@ static bool save_with(fs_t *fs, fs_write_fn wr, const char *path, uint32_t size,
 bool palntsc_save(fs_t *fs, fs_write_fn wr, const char *path, uint32_t size, bool ntsc)
 {
     return save_with(fs, wr, path, size, STD, ntsc);
+}
+
+bool palntsc_rest_save(fs_t *fs, fs_write_fn wr, bool ntsc)
+{
+    return save_with(fs, wr, "", 0, REST, ntsc);
 }
 
 bool tones_save(fs_t *fs, fs_write_fn wr, const char *path, uint32_t size, bool tones)

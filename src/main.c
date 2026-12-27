@@ -192,12 +192,76 @@ static bool read_and_serve(uint32_t lba, uint8_t *buf) {
     return cvsd_read(lba, buf);
 }
 
-static void std_page(const char *l2) {
+// The page says which it is, and offers the choice for all the games whose
+// name doesn't say. start: as such a game starts, with no choice made yet
+static void std_page(bool start, const char *l2) {
     memset(page, ARC_BLACK, ARC_W * ARC_H);
-    page_text(3, 3, "C64", 11);
-    page_text(3, 6, c64_timing.ntsc ? "NTSC, 60 PICTURES A SECOND" : "PAL, 50 PICTURES A SECOND", 15);
-    if (l2) page_text(3, 8, l2, 14);
+    page_text(3, 2, "C64", 11);
+    page_text(3, 4, c64_timing.ntsc ? "NTSC, 60 PICTURES A SECOND" : "PAL, 50 PICTURES A SECOND", 15);
+    if (l2) page_text(3, 6, l2, 14);
+    page_text(3, 9, "GAMES WITH NO PAL OR NTSC", 14);
+    page_text(3, 10, "IN THE NAME START AS:", 14);
+    page_text(3, 12, "1  PAL    (L ON A PAD)", 15);
+    page_text(3, 13, "2  NTSC   (R ON A PAD)", 15);
+    if (start) {
+        page_text(3, 16, "TO CHANGE ONE GAME, HOLD", 14);
+        page_text(3, 17, "BOTH FIRES AND # 2 SECONDS", 14);
+    }
+    page_text(3, 21, start ? "FIRE: START" : "FIRE: GO ON", 14);
     page_show();
+}
+
+// what is pressed on that page: bit 0 PAL, 1 NTSC, 2 go on
+static unsigned std_pressed(void) {
+    unsigned p = 0;
+    for (int n = 0; n < 2; n++) {
+        uint8_t joy, fire, lines;
+        if (n) cvf_input2(&joy, &fire, &lines);
+        else cvf_input(&joy, &fire, &lines);
+        const int key = cvin_decode_key(lines);
+        gamepad_t pad;
+        const uint32_t b = cvusb_pad(n, &pad) ? pad.buttons : 0;
+        if (key == 1 || b & GP_L) p |= 1;
+        if (key == 2 || b & GP_R) p |= 2;
+        if ((fire & 3) != 3 || b & (GP_SOUTH | GP_EAST | GP_PLUS)) p |= 4;
+    }
+    if ((p & 3) == 3) p &= ~3u;                                     // (L and R are for more than this)
+    if (c64in_usb_down(0x1e)) p |= 1;                               // 1
+    if (c64in_usb_down(0x1f)) p |= 2;                               // 2
+    if (c64in_usb_down(0x28) || c64in_usb_down(0x2c)) p |= 4;       // Return, Space
+    return p;
+}
+
+// the page is up for us at most: the choice, saved, or NONE for none made
+static palntsc_t std_wait(uint32_t us) {
+    palntsc_t got = PALNTSC_NONE;
+    unsigned was = 7;                           // (what is down as it comes up doesn't count)
+    for (const uint32_t t0 = time_us_32(); time_us_32() - t0 < us;) {
+        send(arc_screen_plain_list(&screen, list, quiet, 10));
+        const unsigned p = std_pressed(), new = p & ~was;
+        was = p;
+        if (new & 3) {
+            got = new & 2 ? PALNTSC_NTSC : PALNTSC_PAL;
+            bool saved = false;
+            if (cvsd_card_in()) {
+                fs.read = read_and_serve;
+                saved = palntsc_rest_save(&fs, cvsd_write, got == PALNTSC_NTSC);
+                fs.read = cvsd_read;
+            }
+            memset(page, ARC_BLACK, ARC_W * ARC_H);
+            page_text(3, 2, "C64", 11);
+            page_text(3, 9, "GAMES WITH NO PAL OR NTSC", 14);
+            page_text(3, 10, got == PALNTSC_NTSC ? "IN THE NAME START AS NTSC" : "IN THE NAME START AS PAL", 15);
+            if (!saved) page_text(3, 12, "NOT SAVED ON THE CARD", 14);
+            page_show();
+            for (const uint32_t t1 = time_us_32(); time_us_32() - t1 < 1500000;) send(arc_screen_plain_list(&screen, list, quiet, 10));
+            break;
+        }
+        if (new & 4) break;
+    }
+    // let go of it first: the C64 has the same keys
+    for (const uint32_t t0 = time_us_32(); std_pressed() && time_us_32() - t0 < 1000000;) send(arc_screen_plain_list(&screen, list, quiet, 10));
+    return got;
 }
 
 // the sound down to silence, for a page or the card's writes
@@ -217,22 +281,21 @@ static void sound_switch(const char *path, uint32_t size) {
     }
 }
 
-// the other of PAL and NTSC, said on the screen for a second and a half and
+// the other of PAL and NTSC, said on the screen for three seconds and
 // saved for the game. The C64 starts again after it.
-#define STD_PAGE_US 1500000
+#define STD_PAGE_US   3000000
+#define STD_START_US  5000000
 static void std_switch(const char *path, uint32_t size) {
     hush();
-    const uint32_t t0 = time_us_32();
     c64_set_ntsc(!c64_timing.ntsc);
-    std_page(NULL);
     bool saved = false;
     if (cvsd_card_in()) {
         fs.read = read_and_serve;
         saved = palntsc_save(&fs, cvsd_write, path, size, c64_timing.ntsc);
         fs.read = cvsd_read;
     }
-    if (!saved) std_page("NOT SAVED ON THE CARD");
-    while (time_us_32() - t0 < STD_PAGE_US) send(arc_screen_plain_list(&screen, list, quiet, 10));
+    std_page(false, saved ? "KEPT FOR THIS GAME" : "NOT SAVED ON THE CARD");
+    std_wait(STD_PAGE_US);
 }
 
 // ---- the picture, at each VBLANK ---------------------------------------------------------
@@ -335,9 +398,18 @@ int main(void) {
         }
     }
 
-    // PAL or NTSC: as it was last chosen, or by the file's name
-    const palntsc_t chosen = palntsc_load(&fs, game_path, game_size);
-    c64_set_ntsc(chosen == PALNTSC_NONE ? palntsc_by_name(game_path) : chosen == PALNTSC_NTSC);
+    // PAL or NTSC: as it was last chosen, or by the file's name, or as all the
+    // games that don't say (asked here until there is an answer)
+    palntsc_t std = palntsc_load(&fs, game_path, game_size);
+    if (std == PALNTSC_NONE) std = palntsc_by_name(game_path);
+    if (std == PALNTSC_NONE) {
+        std = palntsc_rest_load(&fs);
+        if (std == PALNTSC_NONE && game_have) {
+            std_page(true, NULL);
+            std = std_wait(STD_START_US);
+        }
+    }
+    c64_set_ntsc(std == PALNTSC_NTSC);
     sound_set_samples(!tones_load(&fs, game_path, game_size));
 
     c64_power();

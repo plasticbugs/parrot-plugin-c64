@@ -108,6 +108,7 @@ void c64in_key(const cvkey_t *k)
     }
 }
 
+bool c64in_usb_down(uint8_t usage) { return usb_down[usage >> 3] >> (usage & 7) & 1; }
 bool c64in_take_view(void) { bool v = want_view; want_view = false; return v; }
 bool c64in_take_reset(void) { bool v = want_reset; want_reset = false; return v; }
 bool c64in_take_std(void) { bool v = want_std; want_std = false; return v; }
