@@ -8,8 +8,8 @@
 // 17,067, 262 and a half) for each TV
 // frame. At each of its VBLANKs, if the console has the last picture, what
 // changed is made into the console's bitmap (screen.c, a quarter of the
-// screen at most each VBLANK); each list carries the sound chip's bytes
-// (sid.c) and as much of the picture as fits. Too slow for a list's time, it runs slower: never ahead, never
+// screen at most each VBLANK); each list carries the sound (sound.c:
+// samples, or tones) and as much of the picture as fits. Too slow for a list's time, it runs slower: never ahead, never
 // dropping a list.
 //
 // It needs the C64's three ROMs on the card (NEEDS, in CMakeLists.txt) and
@@ -37,19 +37,13 @@
 #include "machine.h"
 #include "palntsc.h"
 #include "screen.h"
-#include "sid.h"
+#include "sound.h"
 
 #ifndef CVPLUGIN_NEED0
 #define CVPLUGIN_NEED0 "/BIOS/C64_Kernal.bin"
 #define CVPLUGIN_NEED1 "/BIOS/C64_Basic.bin"
 #define CVPLUGIN_NEED2 "/BIOS/C64_Chargen.bin"
 #endif
-
-// a list's time in the C64's cycles, << 16: a TV frame (262 x 228 of the
-// console's 3,579,545 Hz) at the C64's clock, 985,248 Hz or 1,022,727
-#define TV_T  ((uint64_t)262 * 228)
-#define TV_HZ 3579545
-static uint64_t list_cycles_q16(void) { return TV_T * c64_timing.clock_hz * 65536 / TV_HZ; }
 
 static arc_screen_t screen;
 static arc_heal_t heal;
@@ -206,10 +200,28 @@ static void std_page(const char *l2) {
     page_show();
 }
 
+// the sound down to silence, for a page or the card's writes
+static void hush(void) {
+    for (bool silent = false; !silent;) send(sound_still_list(&screen, &heal, list, &silent));
+}
+
+// samples or tones for the game, the other than now, and saved. The C64
+// waits meanwhile, a moment (longer the first time, when the file is made).
+static void sound_switch(const char *path, uint32_t size) {
+    hush();
+    sound_set_samples(!sound_samples());
+    if (cvsd_card_in()) {
+        fs.read = read_and_serve;
+        tones_save(&fs, cvsd_write, path, size, !sound_samples());
+        fs.read = cvsd_read;
+    }
+}
+
 // the other of PAL and NTSC, said on the screen for a second and a half and
 // saved for the game. The C64 starts again after it.
 #define STD_PAGE_US 1500000
 static void std_switch(const char *path, uint32_t size) {
+    hush();
     const uint32_t t0 = time_us_32();
     c64_set_ntsc(!c64_timing.ntsc);
     std_page(NULL);
@@ -226,12 +238,19 @@ static void std_switch(const char *path, uint32_t size) {
 // ---- the picture, at each VBLANK ---------------------------------------------------------
 static uint32_t pictures;
 
+static bool encoded;                    // this list has made its part of the picture
 static void on_vblank(void) {
     // An NTSC C64 has a VBLANK in nearly every list, where PAL's rest one in
     // six, so a game that redraws all the time can need more than a list's
     // time. Behind, the picture waits for the next VBLANK and the C64 keeps
     // its speed (a list is always one ahead, so there is a frame to spare).
-    if (c64_timing.ntsc && behind) return;
+    // With samples the console sends a third as much of it a list anyway, on
+    // PAL too, and a late list would be heard.
+    if (behind && (c64_timing.ntsc || sound_samples())) return;
+    // A list with samples is a little longer than an NTSC C64's frame, so now
+    // and then two VBLANKs fall in one: the second's part waits for the next.
+    if (encoded) return;
+    encoded = true;
     // a new picture once the console has the last one; one part made goes on
     if (!screen_busy() && arc_heal_busy(&heal, &screen)) return;
     if (screen_encode(&screen, SCREEN_BUDGET)) pictures++;
@@ -245,6 +264,7 @@ int main(void) {
     arc_heal_init(&heal);
     screen_init();
     c64in_init();
+    sound_init();
     cvf_note("C64");
     cvusb_start();
 
@@ -318,8 +338,10 @@ int main(void) {
     // PAL or NTSC: as it was last chosen, or by the file's name
     const palntsc_t chosen = palntsc_load(&fs, game_path, game_size);
     c64_set_ntsc(chosen == PALNTSC_NONE ? palntsc_by_name(game_path) : chosen == PALNTSC_NTSC);
+    sound_set_samples(!tones_load(&fs, game_path, game_size));
 
     c64_power();
+    sound_power();
     {
         static char note[48];
         snprintf(note, sizeof note, "C64 %.20s %s", game_have ? game_name : "BASIC",
@@ -328,9 +350,8 @@ int main(void) {
     }
 
     // the loop: a list at a time
-    uint64_t start = c64_cycles, list_q16 = list_cycles_q16();
-    uint32_t lists = 0, t_note = time_us_32(), frames_was = c64_frames, pics_was = 0;
-    uint8_t psg[11], noise_was = 0;
+    uint64_t start = c64_cycles, run_q16 = 0;          // the C64 runs to start + run_q16
+    uint32_t t_note = time_us_32(), frames_was = c64_frames, pics_was = 0, pcm_was = 0;
     bool prg_pending = game_have && game_is_prg;
     uint32_t prg_from = c64_frames;             // the C64 started here
     arc_late_start(&late, cvf_frames(), cvf_waiting());
@@ -358,10 +379,10 @@ int main(void) {
         if (c64in_take_std()) {                 // PAL <-> NTSC: the C64 off and on again
             std_switch(game_path, game_size);
             c64_power();
+            sound_power();
             arc_heal_init(&heal);
             start = c64_cycles;
-            list_q16 = list_cycles_q16();
-            lists = 0;
+            run_q16 = 0;
             prg_pending = game_have && game_is_prg;
             prg_from = frames_was = c64_frames;
             pics_was = pictures;
@@ -369,32 +390,34 @@ int main(void) {
             arc_late_start(&late, cvf_frames(), cvf_waiting());
         }
 
-        lists++;
-        c64_run_to(start + ((uint64_t)lists * list_q16 >> 16), on_vblank);
+        if (c64in_take_sound()) {               // samples <-> tones: the C64 goes on
+            sound_switch(game_path, game_size);
+            arc_late_start(&late, cvf_frames(), cvf_waiting());
+        }
+
+        encoded = false;
+        run_q16 += sound_cycles_q16();
+        c64_run_to(start + (run_q16 >> 16), on_vblank);
         if (prg_pending && c64_frames - prg_from >= 2u * c64_timing.hz) {      // BASIC is up by now (2 s)
             prg_start();
             prg_pending = false;
         }
 
-        uint8_t noise_ctl;
-        int np = sid_psg(psg, &noise_ctl);
-        if (noise_ctl != noise_was || (lists & 127) == 0) {     // the noise's control when it changes (and now and then)
-            psg[np++] = noise_ctl;
-            noise_was = noise_ctl;
-        }
-        send(arc_screen_plain_list_heal(&screen, &heal, list, psg, np, 32, 32));
+        send(sound_list(&screen, &heal, list));
 
         const uint32_t now = time_us_32();
         if (now - t_note >= 1000000) {
             // C64 frames a second (full speed: 50 PAL, 60 NTSC), pictures sent, lists the console ran
-            // again (the menu shows 30 characters)
+            // again, and S if there were samples (the menu shows 30 characters)
             static char note[80];
-            snprintf(note, sizeof note, "C64 %s %lu/s %lu pics %lu late", c64_timing.ntsc ? "NTSC" : "PAL",
+            snprintf(note, sizeof note, "C64 %s %lu/s %lu pics %lu late%s", c64_timing.ntsc ? "NTSC" : "PAL",
                      (unsigned long)(c64_frames - frames_was),
-                     (unsigned long)(pictures - pics_was), (unsigned long)arc_late(&late, cvf_frames(), cvf_waiting()));
+                     (unsigned long)(pictures - pics_was), (unsigned long)arc_late(&late, cvf_frames(), cvf_waiting()),
+                     sound_pcm_lists != pcm_was ? " S" : "");
             cvf_note(note);
             frames_was = c64_frames;
             pics_was = pictures;
+            pcm_was = sound_pcm_lists;
             t_note = now;
         }
     }

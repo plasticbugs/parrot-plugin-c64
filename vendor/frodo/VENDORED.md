@@ -23,7 +23,7 @@ What changed, apart from the C:
 - No ROMs. FRANK C64 builds the KERNAL, BASIC and character ROMs in;
   here the plugin loads the user's from the card.
 - No 1541, no IEC traps (the `$f2` opcode), no tape, no REU, no SAM, no
-  SID (the plugin has its own, `src/sid.c`), no menu or settings. The
+  SID (the plugin has its own, `src/sid.c` and `src/sidpcm.c`), no menu or settings. The
   serial bus reads as idle with no drive.
 - The 6510's memory map is a table of 4K pages, rebuilt when the
   processor port or the cartridge lines change, so a read is one look-up.
@@ -41,3 +41,9 @@ What changed, apart from the C:
   (the cart's PSRAM). EasyFlash (its RAM, but not saving to its flash)
   is FRANK C64's. Plain Ultimax cartridges are new, and the `.crt`
   reader checks the header's own length and each CHIP packet's.
+- A write to the SID says the cycle of the line it falls on
+  (`sid_write_at`), for the samples.
+- The CIAs' timers count their exact period (the latch and one cycle) and
+  carry what's left over into the next line. Frodo's went round in whole
+  lines. The cycle a timer ran out is kept too (`cia_late`), so what its
+  interrupt writes to the SID is timed from there.

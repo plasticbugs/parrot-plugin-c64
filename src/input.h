@@ -21,6 +21,8 @@
 // PAL <-> NTSC: controller 1's two fires and # held for 2 seconds, a pad's L,
 // R and Select held for 2 seconds, or Ctrl+F12. While all three are down the
 // C64 sees nothing from that controller or pad.
+// Sampled sound or tones: controller 1's two fires and 5, a pad's L, R and
+// ZL, or Ctrl+F10, at once.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -43,3 +45,4 @@ bool c64in_swapped(void);
 bool c64in_take_view(void);             // the view key was pressed (once)
 bool c64in_take_reset(void);
 bool c64in_take_std(void);              // PAL <-> NTSC was asked for (once each time the keys are held)
+bool c64in_take_sound(void);            // samples <-> tones was asked for (once each time they're pressed)

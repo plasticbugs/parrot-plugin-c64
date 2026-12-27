@@ -27,3 +27,7 @@ palntsc_t palntsc_load(fs_t *fs, const char *path, uint32_t size);
 // false: not saved (no room, read-only, no card), and nothing else harmed.
 // Both open the file on fs: a file opened before isn't open any more.
 bool palntsc_save(fs_t *fs, fs_write_fn wr, const char *path, uint32_t size, bool ntsc);
+// The same for the sound, in the same file: true if the game was last set to
+// tones (the start is samples)
+bool tones_load(fs_t *fs, const char *path, uint32_t size);
+bool tones_save(fs_t *fs, fs_write_fn wr, const char *path, uint32_t size, bool tones);

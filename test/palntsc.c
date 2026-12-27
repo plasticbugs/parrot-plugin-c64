@@ -179,6 +179,13 @@ int main(int argc, char **argv)
 
     // more games than it holds: the newest are there, the file is its size
     char path[64];
+    // tones or samples: a choice of its own, in the same file
+    CHECK(!tones_load(&fs, "/C64/Sound.crt", 5), "tones before anything was saved");
+    CHECK(tones_save(&fs, wr, "/C64/Sound.crt", 5, true) && tones_load(&fs, "/C64/Sound.crt", 5), "tones not kept");
+    CHECK(palntsc_load(&fs, "/C64/Sound.crt", 5) == PALNTSC_NONE, "tones chose PAL or NTSC");
+    CHECK(palntsc_save(&fs, wr, "/C64/Sound.crt", 5, false) && tones_load(&fs, "/C64/Sound.crt", 5), "PAL forgot the tones");
+    CHECK(tones_save(&fs, wr, "/C64/Sound.crt", 5, false) && !tones_load(&fs, "/C64/Sound.crt", 5), "samples not kept");
+    CHECK(palntsc_load(&fs, "/C64/Sound.crt", 5) == PALNTSC_PAL, "the sound's choice changed PAL");
     int got = 0;
     for (int i = 0; i < 2000; i++) {
         undone = 0;

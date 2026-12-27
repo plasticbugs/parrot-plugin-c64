@@ -74,7 +74,7 @@ typedef struct {
     char magic[8];                      // MAGIC
     uint32_t count;                     // goes up by one each time the pair is written
     uint32_t sum;                       // table_sum()
-    uint64_t game[GAMES];               // game_key(), its bit 0: NTSC; the newest first, 0 for none
+    uint64_t game[GAMES];               // game_key(), its bit 0: NTSC, or tones; the newest first, 0 for none
 } table_t;
 _Static_assert(sizeof(table_t) == 512, "a table is a sector");
 #define MAGIC "C64PNTS1"
@@ -90,10 +90,14 @@ static uint64_t fnv(const void *p, size_t n, uint64_t h)
 }
 #define FNV_START 0xCBF29CE484222325u
 
-// a game: its path in capitals and its size, never 0, bit 0 clear
-static uint64_t game_key(const char *path, uint32_t size)
+// a game: its path in capitals and its size, never 0, bit 0 clear. what:
+// STD for PAL or NTSC, SOUND for samples or tones (a game of its own in the
+// table, so a file made before there was that choice is still good)
+enum { STD, SOUND };
+static uint64_t game_key(const char *path, uint32_t size, int what)
 {
     uint64_t h = fnv(&size, sizeof size, FNV_START);
+    if (what == SOUND) h = fnv("sound", 5, h);
     for (; *path; path++) {
         const char c = up(*path);
         h = fnv(&c, 1, h);
@@ -131,13 +135,13 @@ static bool pair_read(fs_t *fs, unsigned pair, int *now)
     return true;
 }
 
-palntsc_t palntsc_load(fs_t *fs, const char *path, uint32_t size)
+static palntsc_t load(fs_t *fs, const char *path, uint32_t size, int what)
 {
     fs_file_t f;
     int now;
     if (fs_find(fs, FOLDER "/" NAME, &f) != FS_OK || f.is_dir || f.size != SECTORS * 512 || fs_open(fs, &f) != FS_OK)
         return PALNTSC_NONE;
-    const uint64_t key = game_key(path, size);
+    const uint64_t key = game_key(path, size, what);
     if (!pair_read(fs, pair_of(key), &now) || now < 0) return PALNTSC_NONE;
     for (int i = 0; i < GAMES; i++)
         if ((tab[now].game[i] & ~(uint64_t)1) == key) return tab[now].game[i] & 1 ? PALNTSC_NTSC : PALNTSC_PAL;
@@ -168,9 +172,9 @@ static bool file_open(fs_t *fs)
     return true;
 }
 
-static bool save(fs_t *fs, const char *path, uint32_t size, bool ntsc)
+static bool save(fs_t *fs, const char *path, uint32_t size, int what, bool ntsc)
 {
-    const uint64_t key = game_key(path, size);
+    const uint64_t key = game_key(path, size, what);
     const unsigned pair = pair_of(key);
     int now;
     if (!file_open(fs) || !pair_read(fs, pair, &now)) return false;
@@ -189,10 +193,23 @@ static bool save(fs_t *fs, const char *path, uint32_t size, bool ntsc)
     return fs_write_sec(fs, 2 * pair + (unsigned)to, (const uint8_t *)t) == FS_OK;
 }
 
-bool palntsc_save(fs_t *fs, fs_write_fn wr, const char *path, uint32_t size, bool ntsc)
+palntsc_t palntsc_load(fs_t *fs, const char *path, uint32_t size) { return load(fs, path, size, STD); }
+bool tones_load(fs_t *fs, const char *path, uint32_t size) { return load(fs, path, size, SOUND) == 1; }
+
+static bool save_with(fs_t *fs, fs_write_fn wr, const char *path, uint32_t size, int what, bool bit)
 {
     fs_set_writer(fs, wr);
-    const bool ok = save(fs, path, size, ntsc);
+    const bool ok = save(fs, path, size, what, bit);
     fs_set_writer(fs, NULL);
     return ok;
+}
+
+bool palntsc_save(fs_t *fs, fs_write_fn wr, const char *path, uint32_t size, bool ntsc)
+{
+    return save_with(fs, wr, path, size, STD, ntsc);
+}
+
+bool tones_save(fs_t *fs, fs_write_fn wr, const char *path, uint32_t size, bool tones)
+{
+    return save_with(fs, wr, path, size, SOUND, tones);
 }

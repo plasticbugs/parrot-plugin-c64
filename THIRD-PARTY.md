@@ -9,6 +9,7 @@ projects and keep their original licenses:
 | Where | What | License |
 |---|---|---|
 | `vendor/frodo/` | the C64 (6510, VIC-II, CIAs, cartridges): [Frodo](https://frodo.cebix.net/)'s line-based core (Christian Bauer) as [FRANK C64](https://github.com/rh1tech/frank-c64) has it (Mikhail Matveev, DnCraptor), in C, listed in its `VENDORED.md` | GPL-2.0-or-later (`LICENSE`) |
+| `src/sidwave.h` and the 6581's cutoff points in `src/sidpcm.c` | made from reSID's tables, as [ScummVM](https://github.com/scummvm/scummvm) has them (Copyright (C) 2004 Dag Lem) | GPL-2.0-or-later (`LICENSE`) |
 | `sdk/firmware/revc/sdk/tinyusb/` | [TinyUSB](https://github.com/hathach/tinyusb) (Ha Thach and contributors), with the cart's fixes, listed in its `VENDORED.md` | MIT (`sdk/firmware/revc/sdk/tinyusb/LICENSE`) |
 | `sdk/firmware/revc/sdk/xinput.c`, `xinput.h` and the Xbox pads' driver in `cvpad.c` | ported from [OGX-Mini](https://github.com/wiredopposite/OGX-Mini)'s wired host drivers (Copyright (c) 2024 wiredOpposite, (c) 2024 OpenStickCommunity, (c) 2021 Jason Skuby, (c) 2020 Ryan Wendland), in C | MIT (in `xinput.c`) |
 | `sdk/firmware/revc/sdk/sw2pro.c`, `sw2pro.h` | the Switch 2 Pro Controller's start, flash addresses, calibration and report layout, from [SDL](https://github.com/libsdl-org/SDL)'s `src/joystick/hidapi/SDL_hidapi_switch2.c` (Copyright (C) 1997-2026 Sam Lantinga; its Switch 2 code contributed by Valve Corporation), written again in C for the cart | zlib (in `sw2pro.c`) |

@@ -73,6 +73,7 @@ extern const uint8_t *c64_char;
 enum { INT_VICIRQ, INT_CIAIRQ, INT_NMI, INT_RESET };
 extern bool cpu_int_line[4];
 extern bool cpu_nmi_triggered;
+extern uint8_t cia_late[2];                 // the cycle of its line a CIA's timer ran out at (cpu.c)
 
 void cpu_init(void);
 void cpu_reset(void);
@@ -131,9 +132,9 @@ void cia2_write(uint8_t reg, uint8_t byte);
 void cia_emulate_line(int cycles);
 void cia_count_tod(void);
 
-// ---- the SID (the plugin's sid.c: registers, not samples) --------------------------------
+// ---- the SID (the plugin's sid.c) ------------------------------------------------------
 uint8_t sid_read(uint8_t adr);
-void sid_write(uint8_t adr, uint8_t byte);
+void sid_write_at(uint8_t adr, uint8_t byte, int cycle);     // cycle: from the line's start
 
 // ---- the cartridge (cart.c) --------------------------------------------------------------
 // CRT hardware types Frodo knows (plus the ones it calls by other names)

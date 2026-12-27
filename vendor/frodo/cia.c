@@ -303,28 +303,42 @@ void C64_HOT cia2_write(uint8_t reg, uint8_t byte)
 	}
 }
 
-static inline void emulate_one(cia_t *c, int cycles)
+// A timer counting Phi2 through a line: true if it ran out. It goes round
+// in latch + 1 cycles, and what's left of the line after it ran out counts
+// towards the next time (Frodo started it again at the line's end, so a
+// timer's period came out as whole lines: samples and tunes played by one
+// were slow). *late: the cycle of the line it first ran out at.
+static inline bool timer_line(cia_timer_t *t, int cycles, bool one_shot, uint8_t *late)
 {
-	unsigned long tmp;
+	const int over = cycles - 1 - t->counter;
+	if (__builtin_expect(over < 0, 1)) {
+		t->counter -= cycles;
+		return false;
+	}
+	*late = (uint8_t)(cycles - over);
+	if (one_shot || over == 0) t->counter = t->latch;
+	else t->counter = over <= t->latch ? t->latch - over : t->latch - over % (t->latch + 1);
+	return true;
+}
 
+static inline void emulate_one(cia_t *c, int cycles, uint8_t *late)
+{
 	if ((c->cra & 0x21) == 0x01) {		// counting Phi2 and started?
-		c->ta.counter = tmp = c->ta.counter - cycles;
-		if (tmp > 0xffff) {				// underflow
-			c->ta.counter = c->ta.latch;
+		if (timer_line(&c->ta, cycles, c->cra & 8, late)) {		// underflow
 			if (c->cra & 8)				// one-shot: stop
 				c->cra &= ~1;
 			set_int_flag(c, 1);
 			if ((c->crb & 0x41) == 0x41) {	// timer B counting timer A's underflows
-				c->tb.counter = tmp = c->tb.counter - 1;
-				if (tmp > 0xffff) goto tb_underflow;
+				if (c->tb.counter-- == 0) goto tb_underflow;
 			}
 		}
 	}
 	if ((c->crb & 0x61) == 0x01) {		// counting Phi2 and started?
-		c->tb.counter = tmp = c->tb.counter - cycles;
-		if (tmp > 0xffff) {
+		if (timer_line(&c->tb, cycles, c->crb & 8, late)) {
+			goto tb_reloaded;
 tb_underflow:
 			c->tb.counter = c->tb.latch;
+tb_reloaded:
 			if (c->crb & 8)
 				c->crb &= ~1;
 			set_int_flag(c, 2);
@@ -334,8 +348,8 @@ tb_underflow:
 
 void C64_HOT cia_emulate_line(int cycles)
 {
-	emulate_one(&cia1, cycles);
-	emulate_one(&cia2, cycles);
+	emulate_one(&cia1, cycles, &cia_late[0]);
+	emulate_one(&cia2, cycles, &cia_late[1]);
 }
 
 static void count_tod(cia_t *c)

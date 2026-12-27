@@ -8,21 +8,22 @@
 //                              after the other (8192 + 8192 + 4096 bytes)
 //   --load 0x11000000=GAME.crt a cartridge (none: BASIC's READY)
 //
-//   tools/armcount/build.sh /tmp/c64.elf test/bench.c src/sid.c src/input.c \
-//       lib/arcade/arclist.c lib/arcade/arcscreen.c lib/scalen/scalen.c sdk/firmware/revc/sdk/cvscale.c \
+//   tools/armcount/build.sh /tmp/c64.elf test/bench.c src/sid.c src/sound.c src/input.c \
+//       lib/arcade/arclist.c lib/arcade/arcdac.c lib/arcade/arcscreen.c lib/scalen/scalen.c sdk/firmware/revc/sdk/cvscale.c \
 //       --hot vendor/frodo/cpu.c vendor/frodo/vic.c vendor/frodo/cia.c vendor/frodo/cart.c \
-//       src/machine.c src/screen.c -- -Isrc -Ivendor/frodo
+//       src/machine.c src/screen.c src/sidpcm.c -- -Isrc -Ivendor/frodo -DCVF_CTRL2=1
 //   ~/armcount-venv/bin/python3 tools/armcount/armcount.py /tmp/c64.elf --load bench_data=roms.bin \
 //       --load 0x11000000=game.crt --lists 1200 --from 2 --mhz 150,200
 //
 // The controller: fire pressed for 4 lists in every 50 and the stick moved
 // about, so a game gets past its title and plays. With -DBENCH_KEYS, F1,
 // 1, RETURN and SPACE in turn too (some titles want them). With
-// -DBENCH_NTSC the C64 is an NTSC one.
+// -DBENCH_NTSC the C64 is an NTSC one, and with -DBENCH_TONES the sound is
+// tones (samples otherwise).
 //
 // On the computer (tools/armcount/host.sh, the same files and options):
 // BENCH_DATA=ROMS as --load bench_data, BENCH_CRT=GAME.crt for the
-// cartridge, BENCH_LISTS=N lists, BENCH_SHOT=FILE the console's picture
+// cartridge, BENCH_LISTS=N lists, BENCH_TONES=1 the sound as tones, BENCH_SHOT=FILE the console's picture
 // at the end (256 x 192 TMS9918 colours, a byte each), BENCH_NTSC=1 an
 // NTSC C64, and
 // BENCH_KEY=LIST:KEY,... keypad keys at those lists in place of the
@@ -41,17 +42,15 @@
 #include "input.h"
 #include "machine.h"
 #include "screen.h"
-#include "sid.h"
+#include "sound.h"
 
 uint8_t bench_data[20480];
-
-#define LIST_CYCLES_Q16 ((uint64_t)262 * 228 * c64_timing.clock_hz * 65536 / 3579545)
 
 static arc_screen_t screen;
 static arc_heal_t heal;
 static uint8_t list[4096];
 static uint8_t basic_rom[8192], kernal_rom[8192], char_rom[4096];
-static uint64_t start;
+static uint64_t start, run_q16;
 static uint32_t lists, pictures;
 
 static bool crt_read(void *ctx, uint32_t off, uint8_t *buf, uint32_t n) {
@@ -60,7 +59,10 @@ static bool crt_read(void *ctx, uint32_t off, uint8_t *buf, uint32_t n) {
     return true;
 }
 
+static bool encoded;
 static void on_vblank(void) {
+    if (encoded) return;                // (as src/main.c: once a list)
+    encoded = true;
     if (!screen_busy() && arc_heal_busy(&heal, &screen)) return;
     if (screen_encode(&screen, SCREEN_BUDGET)) pictures++;
 }
@@ -104,11 +106,10 @@ done:
 #endif
     c64in_frame(&in);
     lists++;
-    c64_run_to(start + ((uint64_t)lists * LIST_CYCLES_Q16 >> 16), on_vblank);
-    uint8_t psg[11], ctl;
-    int np = sid_psg(psg, &ctl);
-    psg[np++] = ctl;
-    arc_screen_plain_list_heal(&screen, &heal, list, psg, np, 32, 32);
+    encoded = false;
+    run_q16 += sound_cycles_q16();
+    c64_run_to(start + (run_q16 >> 16), on_vblank);
+    sound_list(&screen, &heal, list);
     taken();
 }
 
@@ -121,8 +122,8 @@ void bench_mark(void) {
         t0 = bench_us();
     }
     if (lists % 60 == 0)
-        printf("list %u: C64 frame %u, pc %04x, pictures %u, jams %u\n", (unsigned)lists, (unsigned)c64_frames,
-               cpu_pc(), (unsigned)pictures, (unsigned)cpu_jams());
+        printf("list %u: C64 frame %u, pc %04x, pictures %u, jams %u, lists with samples %u\n", (unsigned)lists, (unsigned)c64_frames,
+               cpu_pc(), (unsigned)pictures, (unsigned)cpu_jams(), (unsigned)sound_pcm_lists);
     if (lists >= limit) {
         printf("%u lists in %u ms on this computer\n", (unsigned)lists, (unsigned)((bench_us() - t0) / 1000));
         const char *shot = getenv("BENCH_SHOT");
@@ -158,6 +159,7 @@ int main(void) {
     arc_heal_init(&heal);
     screen_init();
     c64in_init();
+    sound_init();
     cart_set_room(CVPSRAM_CACHED + (4u << 20), 2u << 20);
 #ifdef BENCH_HOST
     {   // on the computer, the cartridge from BENCH_CRT
@@ -184,7 +186,14 @@ int main(void) {
 #ifdef BENCH_HOST
     if (getenv("BENCH_NTSC")) c64_set_ntsc(true);
 #endif
+#ifdef BENCH_TONES
+    sound_set_samples(false);
+#endif
+#ifdef BENCH_HOST
+    if (getenv("BENCH_TONES")) sound_set_samples(false);
+#endif
     c64_power();
+    sound_power();
     start = c64_cycles;
     for (;;) {
         bench_list();

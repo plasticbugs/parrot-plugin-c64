@@ -50,6 +50,11 @@ static uint16_t s_pc;
 static uint8_t s_n_flag, s_z_flag;
 static bool s_v_flag, s_d_flag, s_i_flag, s_c_flag;
 static int borrowed_cycles;
+// A CIA's timer runs out somewhere in a line, and its interrupt is taken at
+// the line's start: how many cycles early, until the RTI. Only the SID's
+// writes are put right by it (samples played by a timer keep its beat).
+static int timer_late;
+uint8_t cia_late[2];					// set by cia.c: IRQ (CIA 1), NMI (CIA 2)
 static uint32_t jam_count;
 static bool basic_in, kernal_in, char_in, io_in;
 
@@ -199,7 +204,8 @@ static inline uint16_t read_word(uint16_t adr)
 	return read_byte(adr) | (read_byte((uint16_t)(adr + 1)) << 8);
 }
 
-static void __attribute__((noinline)) C64_HOT write_byte_io(uint16_t adr, uint8_t byte)
+// left: the cycles the line has left before the instruction that writes (for the SID)
+static void __attribute__((noinline)) C64_HOT write_byte_io(uint16_t adr, uint8_t byte, int left)
 {
 	if (adr >= 0xe000) {
 		ram[adr] = byte;
@@ -209,7 +215,7 @@ static void __attribute__((noinline)) C64_HOT write_byte_io(uint16_t adr, uint8_
 				vic_write(adr & 0x3f, byte);
 				return;
 			case 0x4: case 0x5: case 0x6: case 0x7:
-				sid_write(adr & 0x1f, byte);
+				sid_write_at(adr & 0x1f, byte, c64_timing.line_cycles - left + timer_late);
 				return;
 			case 0x8: case 0x9: case 0xa: case 0xb:
 				c64_color[adr & 0x03ff] = byte & 0x0f;
@@ -232,16 +238,19 @@ static void __attribute__((noinline)) C64_HOT write_byte_io(uint16_t adr, uint8_
 	}
 }
 
-static inline void write_byte(uint16_t adr, uint8_t byte)
+static inline void write_byte_left(uint16_t adr, uint8_t byte, int left)
 {
 	if (adr < 0xd000) {
 		ram[adr] = byte;
 		if (adr < 2)
 			cpu_new_config();
 	} else {
-		write_byte_io(adr, byte);
+		write_byte_io(adr, byte, left);
 	}
 }
+
+// (only used in cpu_emulate_line, which counts the line down in cycles_left)
+#define write_byte(adr, byte) write_byte_left(adr, byte, cycles_left)
 
 static inline uint8_t read_zp(uint16_t adr) { return ram[adr & 0xff]; }
 static inline uint16_t read_zp_word(uint16_t adr) { return ram[adr & 0xff] | (ram[(adr + 1) & 0xff] << 8); }
@@ -262,6 +271,7 @@ void cpu_init(void)
 	memset(cpu_int_line, 0, sizeof cpu_int_line);
 	cpu_nmi_triggered = false;
 	borrowed_cycles = 0;
+	timer_late = 0;
 	jam_count = 0;
 }
 
@@ -274,6 +284,7 @@ void cpu_reset(void)
 	s_i_flag = true;
 	s_pc = read_word(0xfffc);
 	borrowed_cycles = 0;
+	timer_late = 0;
 }
 
 // ADC and SBC (on the line's locals)
@@ -400,6 +411,7 @@ int C64_HOT cpu_emulate_line(int cycles_left)
 		i_flag = true;
 	} else if (cpu_nmi_triggered) {
 		cpu_nmi_triggered = false;
+		timer_late = cia_late[1];
 		push_byte(pc >> 8);
 		push_byte(pc);
 		push_flags(false);
@@ -408,6 +420,7 @@ int C64_HOT cpu_emulate_line(int cycles_left)
 		jump(adr);
 		last_cycles = 7;
 	} else if (IRQ_PENDING && !i_flag) {
+		timer_late = cpu_int_line[INT_CIAIRQ] ? cia_late[0] : 0;
 		push_byte(pc >> 8);
 		push_byte(pc);
 		push_flags(false);
@@ -1073,6 +1086,7 @@ int C64_HOT cpu_emulate_line(int cycles_left)
 			ENDOP(6);
 
 		case 0x40:	// RTI
+			timer_late = 0;
 			pop_flags();
 			adr = pop_byte();	// Split because of pop_byte ++sp side-effect
 			adr = adr | (pop_byte() << 8);

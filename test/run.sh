@@ -274,7 +274,7 @@ b2b_fails() {
 c64() {
     name=$1; shift
     run "$name" "$kit/src" --vendor '../vendor/frodo/*.c' --include ../vendor/frodo \
-        --src ../lib/arcade/arclist.c --src ../lib/arcade/arcscreen.c --src ../lib/scalen/scalen.c "$@"
+        --src ../lib/arcade/arclist.c --src ../lib/arcade/arcdac.c --src ../lib/arcade/arcscreen.c --src ../lib/scalen/scalen.c "$@"
 }
 # PAL or NTSC for each game (src/palntsc.c), on card images here: the file
 # name rules, the choices saved, and the power cut at each write
@@ -290,6 +290,14 @@ if wanted c64-palntsc; then
             card_fsck "${spec##*:}out" "${spec%%:*}"
         done
     else echo "  the Mac build FAILED:"; head -20 "$out/palntsc.log"; status=1; fi
+fi
+# the SID as samples (src/sidpcm.c): notes of the test's own, measured
+if wanted c64-sid; then
+    echo c64-sid
+    if ${CC:-cc} -std=gnu11 -g -O1 -Wall -Wextra -fsanitize=address,undefined -DCVF_CTRL2=1 -I"$kit/src" -I"$kit/lib" \
+        -o "$out/sidpcm" "$kit/test/sidpcm.c" "$kit/src/sidpcm.c" -lm 2>"$out/sidpcm.log"; then
+        "$out/sidpcm" || status=1
+    else echo "  the Mac build FAILED:"; head -20 "$out/sidpcm.log"; status=1; fi
 fi
 # No ROMs or games here. Without the C64's ROMs the plugin says which are
 # missing; with them (C64_BIOS=folder of C64_Kernal.bin, C64_Basic.bin and
@@ -339,6 +347,28 @@ if wanted c64-std; then
         card_fsck c64std "MS-DOS FAT32"
     else
         echo "c64-std (skipped: C64_BIOS isn't set)"
+    fi
+fi
+# samples and tones: a beep of BASIC's own POKEs, so of the machine code
+# here: a held note on voice 1. The lists carry samples ("S" at the end of
+# the note) until both fires and 5 ask for tones, which the card keeps; a
+# pad's keys and Ctrl+F10 bring the samples back.
+if wanted c64-sound; then
+    if [ -n "$C64_BIOS" ]; then
+        # LDA #15 STA $D418; LDA #$20 STA $D401; LDA #$F0 STA $D406; LDA #$21 STA $D404; JMP *
+        printf '\000\300\251\017\215\030\324\251\040\215\001\324\251\360\215\006\324\251\041\215\004\324\114\024\300' > "$out/beep.prg"
+        card "MS-DOS FAT32:MBRSPUD:c64snd" "$C64_BIOS/C64_Kernal.bin=/BIOS/C64_Kernal.bin" \
+            "$C64_BIOS/C64_Basic.bin=/BIOS/C64_Basic.bin" "$C64_BIOS/C64_Chargen.bin=/BIOS/C64_Chargen.bin" \
+            "$out/beep.prg=/C64/Beep.prg"
+        PC_CARD=$out/card-c64snd.cdr PC_OPEN=/C64/Beep.prg PC_END=9000 PC_SCRIPT="5000:joy=fire+fire2 5050:key=5 5300:key= 5350:joy=" \
+            c64 c64-sound 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late S"' 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late"'
+        PC_CARD=$out/card-c64snd.cdr PC_OPEN=/C64/Beep.prg PC_END=9000 PC_SCRIPT="1000:pad= 6000:pad=l+r+zl 6300:pad=" \
+            c64 c64-sound-kept 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late"' 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late S"'
+        PC_CARD=$out/card-c64snd.cdr PC_OPEN=/C64/Beep.prg PC_END=9000 PC_SCRIPT="6000:mods=01 6100:keydown=43 6200:keyup=43 6300:mods=0" \
+            c64 c64-sound-keyboard 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late S"' 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late"'
+        card_fsck c64snd "MS-DOS FAT32"
+    else
+        echo "c64-sound (skipped: C64_BIOS isn't set)"
     fi
 fi
 if wanted c64-crt; then
