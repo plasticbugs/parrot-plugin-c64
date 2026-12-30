@@ -84,6 +84,19 @@ uint16_t cpu_pc(void);
 void cpu_new_config(void);                  // the cartridge's lines changed
 uint32_t cpu_jams(void);                    // times the CPU hit a JAM opcode
 
+// The plugin's own code at a JAM opcode ($F2), for the disk drive (src/iec.c);
+// NULL, the start: a JAM. It gets the registers and the opcode's address, and
+// returns the cycles it took, 0 if the JAM is a real one, or CPU_TRAP_SEI for
+// "it was a SEI: go on after it". The Z flag is z == 0 and N is n's bit 7.
+typedef struct {
+	uint8_t a, x, y, sp, n, z;
+	bool v, d, i, c;
+	uint16_t pc;
+} cpu_regs_t;
+#define CPU_TRAP_SEI (-1)
+extern int (*cpu_trap)(cpu_regs_t *r, uint16_t pc);
+void cpu_poke(uint16_t adr, uint8_t byte);	// a write as the 6510 makes it
+
 static inline void cpu_trigger_vic_irq(void) { cpu_int_line[INT_VICIRQ] = true; }
 static inline void cpu_trigger_cia_irq(void) { cpu_int_line[INT_CIAIRQ] = true; }
 static inline void cpu_trigger_nmi(void) {
@@ -130,6 +143,9 @@ void cia1_write(uint8_t reg, uint8_t byte);
 uint8_t cia2_read(uint8_t reg);
 void cia2_write(uint8_t reg, uint8_t byte);
 void cia_emulate_line(int cycles);
+// what a drive leaves of the serial bus's lines: bit 7 data, 6 clock, 0: it
+// pulls it low (NULL, the start: no drive)
+extern uint8_t (*cia2_bus)(void);
 void cia_count_tod(void);
 
 // ---- the SID (the plugin's sid.c) ------------------------------------------------------

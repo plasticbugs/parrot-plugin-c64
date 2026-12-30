@@ -284,10 +284,14 @@ void C64_HOT cia1_write(uint8_t reg, uint8_t byte)
 	}
 }
 
+uint8_t (*cia2_bus)(void);
+
 uint8_t C64_HOT cia2_read(uint8_t reg)
 {
-	if (reg == 0)		// port A: the serial bus (no drive: what the C64 drives)
+	if (reg == 0) {		// port A: the serial bus (no drive: what the C64 drives)
 		cia2.pa_in = ((iec_lines & 0x30) << 2) | 0x3f;
+		if (cia2_bus) cia2.pa_in &= cia2_bus() | 0x3f;
+	}
 	else if (reg == 1)	// port B: the user port
 		cia2.pb_in = 0xff;
 	return read_register(&cia2, reg);

@@ -47,3 +47,8 @@ What changed, apart from the C:
   carry what's left over into the next line. Frodo's went round in whole
   lines. The cycle a timer ran out is kept too (`cia_late`), so what its
   interrupt writes to the SID is timed from there.
+- For a disk drive (`src/iec.c`): the opcode `$F2` (a JAM) asks
+  `cpu_trap` first, if the plugin set it, with the registers in a struct;
+  `cpu_poke` writes to memory as a store does; and a read of CIA 2's port A
+  takes its two top bits from `cia2_bus`, if that's set. With neither set
+  the C64 is cycle for cycle as it was.

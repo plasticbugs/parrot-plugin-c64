@@ -56,7 +56,7 @@ static const uint8_t usage_key[0x68] = {
     [0x64] = K(6, 0),           // the key by left Shift on a European keyboard : pound
 };
 
-#define USAGE_F9  0x42          // swap the joysticks
+#define USAGE_F9  0x42          // swap the joysticks; with Ctrl, the disks
 #define USAGE_F10 0x43          // whole picture / close up; with Ctrl, samples or tones
 #define USAGE_F11 0x44          // RESTORE
 #define USAGE_F12 0x45          // reset the C64; with Ctrl, as the other of PAL and NTSC
@@ -65,7 +65,7 @@ static const uint8_t usage_key[0x68] = {
 static uint8_t usb_down[32];    // a bit a usage
 static uint8_t usb_mods;
 static bool swapped;            // controller 1 on port 1 (else port 2)
-static bool want_view, want_reset, want_std, want_sound;
+static bool want_view, want_reset, want_std, want_sound, want_disks;
 static cvhome_t std_held;       // the keys for PAL <-> NTSC, timed as the menu's are
 static bool std_done;           // they have done it: let go first
 
@@ -95,7 +95,10 @@ void c64in_key(const cvkey_t *k)
     else usb_down[k->usage >> 3] &= (uint8_t)~(1 << (k->usage & 7));
     if (!k->down) return;
     switch (k->usage) {
-        case USAGE_F9: swapped = !swapped; break;
+        case USAGE_F9:
+            if (k->mods & CVKEY_CTRL) want_disks = true;
+            else swapped = !swapped;
+            break;
         case USAGE_F10:
             if (k->mods & CVKEY_CTRL) want_sound = true;
             else want_view = true;
@@ -112,6 +115,7 @@ bool c64in_usb_down(uint8_t usage) { return usb_down[usage >> 3] >> (usage & 7) 
 bool c64in_take_view(void) { bool v = want_view; want_view = false; return v; }
 bool c64in_take_reset(void) { bool v = want_reset; want_reset = false; return v; }
 bool c64in_take_std(void) { bool v = want_std; want_std = false; return v; }
+bool c64in_take_disks(void) { bool v = want_disks; want_disks = false; return v; }
 bool c64in_take_sound(void) { bool v = want_sound; want_sound = false; return v; }
 
 // a keypad key (cvinput.h's numbers: 0-9, 10 *, 11 #) -> matrix key
@@ -146,6 +150,7 @@ static uint8_t console_joy(uint8_t joy, uint8_t fire)
 
 #define PAD_STD   (GP_L | GP_R | GP_MINUS)
 #define PAD_SOUND (GP_L | GP_R | GP_ZL)
+#define PAD_DISKS (GP_L | GP_R | GP_ZR)
 
 static uint8_t pad_joy(const gamepad_t *p, uint32_t dirs)
 {
@@ -181,6 +186,7 @@ void c64in_frame(const c64in_frame_t *f)
     static uint32_t last_pad[2];
     bool std_keys = false;                      // all of PAL <-> NTSC's keys are down
     bool sound_keys = false;                    // and all of samples <-> tones'
+    bool disk_keys = false;                     // and the disks' page's
     uint8_t port_a = 0xff, port_b = 0xff;      // controller 1's port, controller 2's
     for (int c = 0; c < 2; c++) {
         if (!f->have[c]) continue;
@@ -195,6 +201,10 @@ void c64in_frame(const c64in_frame_t *f)
         }
         if (c == 0 && !(f->fire[c] & 3) && f->key[c] == 5) {    // both fires and 5
             sound_keys = true;
+            continue;
+        }
+        if (c == 0 && !(f->fire[c] & 3) && f->key[c] == 0) {    // both fires and 0
+            disk_keys = true;
             continue;
         }
         uint8_t j = console_joy(f->joy[c], f->fire[c]);
@@ -219,6 +229,11 @@ void c64in_frame(const c64in_frame_t *f)
             last_pad[n] = b;
             continue;
         }
+        if ((b & PAD_DISKS) == PAD_DISKS) {
+            disk_keys = true;
+            last_pad[n] = b;
+            continue;
+        }
         const uint8_t j = pad_joy(p, f->pad_dirs[n]);
         if (n == 0) port_a &= j;
         else port_b &= j;
@@ -239,6 +254,9 @@ void c64in_frame(const c64in_frame_t *f)
     static bool sound_down;
     if (sound_keys && !sound_down) want_sound = true;
     sound_down = sound_keys;
+    static bool disks_down;
+    if (disk_keys && !disks_down) want_disks = true;
+    disks_down = disk_keys;
 
     memcpy(cia1_key_matrix, m, 8);
     memcpy(cia1_rev_matrix, rv, 8);

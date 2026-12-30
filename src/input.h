@@ -23,6 +23,8 @@
 // C64 sees nothing from that controller or pad.
 // Sampled sound or tones: controller 1's two fires and 5, a pad's L, R and
 // ZL, or Ctrl+F10, at once.
+// The disks' page: controller 1's two fires and 0, a pad's L, R and ZR, or
+// Ctrl+F9, at once.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -46,4 +48,5 @@ bool c64in_usb_down(uint8_t usage);     // a USB key, by its HID usage
 bool c64in_take_view(void);             // the view key was pressed (once)
 bool c64in_take_reset(void);
 bool c64in_take_std(void);              // PAL <-> NTSC was asked for (once each time the keys are held)
+bool c64in_take_disks(void);            // the disks' page was asked for (once each time they're pressed)
 bool c64in_take_sound(void);            // samples <-> tones was asked for (once each time they're pressed)

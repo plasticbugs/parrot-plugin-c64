@@ -141,10 +141,24 @@ if wanted c64-basic; then
         mkdir -p "$out/card64/BIOS"
         for f in C64_Kernal.bin C64_Basic.bin C64_Chargen.bin; do cp "$C64_BIOS/$f" "$out/card64/BIOS/$f"; done
         c64 c64-basic-folder --card "$out/card64" --ms 3000 --script "1500:keydown=0B 1600:keyup=0B 1700:keydown=0C 1800:keyup=0C 2000:key=5 2100:key="
-        expect 'note "C64 [0-9]+/s'
+        expect 'note "C64 PAL [0-9]+/s'
         same_as c64-basic picture
     else
         echo "c64-basic (skipped: C64_BIOS isn't set)"
+    fi
+fi
+# a disk made here: its program loads another, and the screen ends green
+if wanted c64-disk; then
+    if [ -n "$C64_BIOS" ]; then
+        py=python3; $py -c "" 2>/dev/null || py=python
+        tree "$out/card64d"
+        mkdir -p "$out/card64d/BIOS/C64" "$out/card64d/C64"
+        for f in C64_Kernal.bin C64_Basic.bin C64_Chargen.bin; do cp "$C64_BIOS/$f" "$out/card64d/BIOS/C64/my $f"; done
+        $py "$kit/test/mkdisk.py" "$out/card64d/C64/Red (PAL).d64" red
+        c64 c64-disk-folder --card "$out/card64d" --open "/C64/Red (PAL).d64" --ms 7000
+        expect 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late'
+    else
+        echo "c64-disk (skipped: C64_BIOS isn't set)"
     fi
 fi
 # ---- the examples ----

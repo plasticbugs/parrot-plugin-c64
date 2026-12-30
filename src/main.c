@@ -12,9 +12,11 @@
 // samples, or tones) and as much of the picture as fits. Too slow for a list's time, it runs slower: never ahead, never
 // dropping a list.
 //
-// It needs the C64's three ROMs on the card (NEEDS, in CMakeLists.txt) and
-// opens .crt cartridges (into the PSRAM) and .prg programs (put in memory
-// once BASIC is up, then RUN, or SYS where they load).
+// It needs the C64's three ROMs on the card (roms.c finds them; not NEEDS,
+// which goes by exact names in the menu) and opens .crt cartridges (into the
+// PSRAM), .prg programs (put in memory once BASIC is up, then RUN, or SYS
+// where they load) and .d64 disks (disks.c, in a drive with no processor of
+// its own: drive.c, iec.c), whose first program autorun.c starts.
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -23,6 +25,7 @@
 
 #include "arcade/arcrun.h"
 #include "arcade/arcscreen.h"
+#include "autorun.h"
 #include "c64.h"
 #include "cvdiag.h"
 #include "cvframes.h"
@@ -30,20 +33,18 @@
 #include "cvpsram.h"
 #include "cvsd.h"
 #include "cvusb.h"
+#include "disks.h"
+#include "drive.h"
 #include "font8.h"
 #include "gbkernel.h"
 #include "handoff.h"
+#include "iec.h"
 #include "input.h"
 #include "machine.h"
 #include "palntsc.h"
+#include "roms.h"
 #include "screen.h"
 #include "sound.h"
-
-#ifndef CVPLUGIN_NEED0
-#define CVPLUGIN_NEED0 "/BIOS/C64_Kernal.bin"
-#define CVPLUGIN_NEED1 "/BIOS/C64_Basic.bin"
-#define CVPLUGIN_NEED2 "/BIOS/C64_Chargen.bin"
-#endif
 
 static arc_screen_t screen;
 static arc_heal_t heal;
@@ -53,6 +54,10 @@ static uint8_t list[CVF_LIST_MAX];
 static uint8_t basic_rom[BASIC_ROM_SIZE], kernal_rom[KERNAL_ROM_SIZE], char_rom[CHAR_ROM_SIZE];
 #define CART_ROOM_SIZE (2u << 20)       // the cartridge's ROM in the PSRAM: up to 2 MB
 #define PRG_AT         (2u << 20)       // a .prg, after it
+#define DISKS_AT       (3u << 20)       // the disks (DISKS_ROOM, 3 MB)
+#define DRIVE_AT       (6u << 20)       // the drive's memory
+#define SHOWN_AT       (DRIVE_AT + 0x10000)     // the C64's picture, while a page is up
+#define WORK_AT        (7u << 20)       // the look for the ROMs' (1 MB)
 
 static fs_t fs;
 static uint8_t sector[512];
@@ -129,19 +134,9 @@ static bool file_read(const fs_file_t *f, uint32_t off, uint8_t *buf, uint32_t n
     return true;
 }
 
-// need k (cvsd_need), or its default path: exactly size bytes into buf
-static const char *const rom_paths[3] = {CVPLUGIN_NEED0, CVPLUGIN_NEED1, CVPLUGIN_NEED2};
-static bool load_rom(int k, uint8_t *buf, uint32_t size, bool *menu_gave) {
-    fs_file_t f;
-    *menu_gave = cvsd_need(k, &f) != NULL;
-    if (!*menu_gave && fs_find(&fs, rom_paths[k], &f) != FS_OK) return false;
-    if (f.size != size || fs_open(&fs, &f) != FS_OK) return false;
-    return file_read(&f, 0, buf, size);
-}
-
 // ---- the game file ---------------------------------------------------------------------------
 static fs_file_t game_f;
-static bool game_have, game_is_prg;
+static bool game_have, game_is_prg, game_is_disk;
 static uint32_t prg_len;
 static char game_name[40];
 
@@ -179,6 +174,56 @@ static void prg_start(void) {
     const size_t len = strlen(cmd);
     memcpy(c64_ram + 0x277, cmd, len);
     c64_ram[0xc6] = (uint8_t)len;
+}
+
+// ---- the C64's ROMs ------------------------------------------------------------------------
+// what is wrong with ROM k, on two lines of the page
+static void rom_says(int k, const rom_t *r, int row) {
+    static const char *const what[ROM_KINDS] = {"KERNAL", "BASIC", "CHARACTER SET"};
+    char l[48];
+    const char *name = strrchr(r->path, '/');
+    name = name ? name + 1 : r->path;
+    const unsigned long want = (unsigned long)rom_sizes[k];
+    switch (r->state) {
+        case ROM_SIZE: case ROM_WRONG: case ROM_UNREAD:
+            snprintf(l, sizeof l, "%.29s", name);
+            page_text(3, row, l, 15);
+            if (r->state == ROM_SIZE) snprintf(l, sizeof l, "%lu BYTES, SHOULD BE %lu", (unsigned long)r->size, want);
+            else snprintf(l, sizeof l, r->state == ROM_WRONG ? "IS NOT A C64'S %s" : "WON'T READ: %s", what[k]);
+            break;
+        default:
+            snprintf(l, sizeof l, "%s", rom_names[k]);
+            page_text(3, row, l, 15);
+            snprintf(l, sizeof l, "NOT FOUND (%s, %lu)", k == ROM_CHAR ? "CHARSET" : what[k], want);
+            break;
+    }
+    page_text(4, row + 1, l, 9);
+}
+
+static void load_roms(bool psram) {
+    uint8_t *const buf[ROM_KINDS] = {kernal_rom, basic_rom, char_rom};
+    static rom_t r[ROM_KINDS];
+    // (with no PSRAM the C64's memory is there to look with: it isn't on yet)
+    if (roms_find(&fs, buf, psram ? CVPSRAM_CACHED + WORK_AT : c64_ram, psram ? 1u << 20 : C64_RAM_SIZE, service, r)) return;
+    memset(page, ARC_BLACK, ARC_W * ARC_H);
+    page_text(3, 2, "C64", 11);
+    page_text(3, 4, "PUT THE C64'S ROMS IN /BIOS", 14);
+    static char note[48];
+    int row = 6, first = -1;
+    for (int k = 0; k < ROM_KINDS; k++) {
+        if (r[k].state == ROM_FOUND) continue;
+        if (first < 0) first = k;
+        rom_says(k, &r[k], row);
+        row += 3;
+    }
+    page_text(3, 16, "ANY NAMES WILL DO. THE SIZE", 14);
+    page_text(3, 17, "AND WHAT IS IN THEM COUNT.", 14);
+    page_text(3, 21, "RESET: BACK TO THE MENU", 14);
+    arc_screen_canvas(&screen, page);
+    if (r[first].state == ROM_MISSING) snprintf(note, sizeof note, "C64: no /BIOS/%s", rom_names[first]);
+    else snprintf(note, sizeof note, "C64: not a C64 ROM: %.26s", strrchr(r[first].path, '/') + 1);
+    cvf_note(note);
+    for (;;) send(arc_screen_plain_list(&screen, list, quiet, 10));
 }
 
 // ---- PAL and NTSC --------------------------------------------------------------------------
@@ -281,6 +326,158 @@ static void sound_switch(const char *path, uint32_t size) {
     }
 }
 
+// ---- the disks ---------------------------------------------------------------------------------
+static drive_file_t chosen;             // the program the person chose
+static int chosen_disk = -1;            // and its disk (-1: none chosen)
+
+// the C64 is just on: the disk it starts from in the drive, and its program loaded
+static bool disk_start(void) {
+    if (!game_is_disk) return true;
+    iec_watch_start();
+    drive_reset();
+    return disks_put(chosen_disk >= 0 ? chosen_disk : disks_first()) && autorun_disk(chosen_disk >= 0 ? &chosen : NULL);
+}
+
+// the page's keys: bit 0 up, 1 down, 2 left, 3 right, 4 pick, 5 back
+static unsigned disk_pressed(void) {
+    unsigned p = 0;
+    for (int n = 0; n < 2; n++) {
+        uint8_t joy, fire, lines;
+        if (n) cvf_input2(&joy, &fire, &lines);
+        else cvf_input(&joy, &fire, &lines);
+        const int key = cvin_decode_key(lines);
+        gamepad_t pad;
+        const bool ok = cvusb_pad(n, &pad);
+        const uint32_t b = ok ? pad.buttons : 0, d = ok ? cvusb_pad_dirs(&pad) : 0;
+        if (!(joy & 1) || d & GP_UP) p |= 1;
+        if (!(joy & 4) || d & GP_DOWN) p |= 2;
+        if (!(joy & 8) || d & GP_LEFT) p |= 4;
+        if (!(joy & 2) || d & GP_RIGHT) p |= 8;
+        if (!(fire & 1) || b & (GP_SOUTH | GP_PLUS) || key == 11) p |= 16;
+        if (!(fire & 2) || b & (GP_EAST | GP_MINUS) || key == 10) p |= 32;
+    }
+    if (c64in_usb_down(0x52)) p |= 1;
+    if (c64in_usb_down(0x51)) p |= 2;
+    if (c64in_usb_down(0x50) || c64in_usb_down(0x4b)) p |= 4;       // left, Page Up
+    if (c64in_usb_down(0x4f) || c64in_usb_down(0x4e)) p |= 8;
+    if (c64in_usb_down(0x28) || c64in_usb_down(0x2c)) p |= 16;      // Return, Space
+    if (c64in_usb_down(0x29)) p |= 32;                              // Esc
+    return p;
+}
+
+// program n of the disk (PRG files only)
+static bool program(int n, drive_file_t *f) {
+    for (int i = 0; drive_dir(i, f); i++)
+        if ((f->type & 7) == 2 && f->track && !n--) return true;
+    return false;
+}
+
+// a disk's or a file's name, from the C64's letters
+static void c64_name(const uint8_t *p, char out[17]) {
+    int n = 0;
+    for (; n < 16 && p[n] != 0xa0; n++) {
+        const uint8_t c = p[n];
+        out[n] = (char)(c >= 0xc1 && c <= 0xda ? c - 0x80 : c >= 0x20 && c < 0x60 ? c : '.');
+    }
+    out[n] = 0;
+}
+
+#define DISK_ROWS 12
+static void disk_draw(bool stuck, int at, int top, int disks, int programs) {
+    char l[40], name[30];
+    memset(page, ARC_BLACK, ARC_W * ARC_H);
+    page_text(2, 1, stuck ? "THIS NEEDS A REAL DISK DRIVE" : "C64 DISKS", 11);
+    if (stuck) {
+        page_text(2, 2, "ITS LOADER RUNS INSIDE A 1541", 14);
+        page_text(2, 3, "AND WAITS FOR IT.", 14);
+    } else {
+        c64_name(drive_disk_name(), name);
+        snprintf(l, sizeof l, "IN THE DRIVE: %.16s", name);
+        page_text(2, 2, l, 14);
+    }
+    for (int r = 0; r < DISK_ROWS && top + r < disks + programs; r++) {
+        const int i = top + r, y = 5 + r;
+        const bool here = i == at;
+        for (int k = 0; here && k < 7; k++)             // an arrow (the font has none)
+            memset(page + (y * 8 + k) * ARC_W + 9, 11, (size_t)(k < 4 ? k + 1 : 7 - k));
+        if (i < disks) {
+            disks_name(i, name);
+            snprintf(l, sizeof l, "%s%.29s", i == disks_in() ? "*" : " ", name);
+            page_text(2, y, l, here ? 15 : 7);
+        } else {
+            drive_file_t f;
+            if (!program(i - disks, &f)) break;
+            c64_name(f.name, name);
+            snprintf(l, sizeof l, "%-16s %5u", name, f.blocks);
+            page_text(3, y, l, here ? 15 : 14);
+        }
+    }
+    if (top) page_text(27, 4, "...", 14);
+    if (top + DISK_ROWS < disks + programs) page_text(27, 5 + DISK_ROWS, "...", 14);
+    page_text(2, 19, disks + programs == 0 ? "NO PROGRAMS ON THIS DISK" : at < disks ? "LEFT FIRE: PUT THIS DISK IN" : "LEFT FIRE: START THIS PROGRAM", 15);
+    page_text(2, 21, "RIGHT FIRE: BACK TO THE GAME", 14);
+    arc_screen_canvas(&screen, page);
+}
+
+// The page of the game's disks and the programs on the one in the drive. The
+// C64 waits. True if it is to start again, with the program chosen.
+static bool disk_page(bool stuck) {
+    uint8_t *const shown = CVPSRAM_CACHED + SHOWN_AT;
+    hush();
+    memcpy(shown, c64_fb, sizeof c64_fb);
+    const int disks = disks_count() > 1 ? disks_count() : 0;
+    drive_file_t f;
+    int programs = 0, at = disks ? (disks_in() + 1) % disks : 0, top = 0;
+    while (program(programs, &f)) programs++;
+    bool again = false, draw = true;
+    unsigned was = 0x3f;                        // (what is down as it comes up doesn't count)
+    uint32_t next = 0;                          // up and down held: when to move again
+    for (;;) {
+        if (draw) disk_draw(stuck, at, top, disks, programs);
+        draw = false;
+        send(arc_screen_plain_list(&screen, list, quiet, 10));
+        const unsigned p = disk_pressed();
+        unsigned new = p & ~was;
+        const uint32_t now = time_us_32();
+        if (new & 15) next = now + 400000;
+        else if (p & 15 && (int32_t)(now - next) >= 0) new |= p & 15, next = now + 100000;
+        was = p;
+        const int n = disks + programs;
+        int to = at + (new & 2 ? 1 : 0) - (new & 1 ? 1 : 0) + (new & 8 ? DISK_ROWS : 0) - (new & 4 ? DISK_ROWS : 0);
+        if (to >= n) to = n - 1;
+        if (to < 0) to = 0;
+        if (to != at) {
+            at = to;
+            if (at < top) top = at;
+            if (at >= top + DISK_ROWS) top = at - DISK_ROWS + 1;
+            draw = true;
+        }
+        if (new & 32) break;
+        if (!(new & 16) || !n) continue;
+        if (at >= disks) {
+            if (!program(at - disks, &chosen)) continue;
+            chosen_disk = disks_in();
+            again = true;
+            break;
+        }
+        if (disks_put(at)) {
+            if (!stuck) break;                  // in: on with the game
+            programs = 0;                       // (it can't go on: this disk's programs)
+            while (program(programs, &f)) programs++;
+            draw = true;
+        } else {
+            page_text(2, 19, "THIS DISK WON'T READ          ", 9);
+            arc_screen_canvas(&screen, page);
+        }
+    }
+    // let go of it first: the C64 has the same keys
+    for (const uint32_t t0 = time_us_32(); disk_pressed() && time_us_32() - t0 < 1000000;) send(arc_screen_plain_list(&screen, list, quiet, 10));
+    memcpy(c64_fb, shown, sizeof c64_fb);
+    for (unsigned i = 0; i < VIC_LINES; i++) c64_cells[i] = C64_ALL_CELLS;
+    arc_heal_init(&heal);
+    return again;
+}
+
 // the other of PAL and NTSC, said on the screen for three seconds and
 // saved for the game. The C64 starts again after it.
 #define STD_PAGE_US   3000000
@@ -344,6 +541,7 @@ int main(void) {
         const char *slash = strrchr(b->path, '/');
         snprintf(game_name, sizeof game_name, "%.39s", slash ? slash + 1 : b->path);
         game_is_prg = ends_with(b->path, ".prg");
+        game_is_disk = ends_with(b->path, ".d64") || ends_with(b->path, ".zip");
     } else if (!cvsd_card_in() || !cvsd_init() || fs_mount(&fs, cvsd_read) != FS_OK) {
         stop("NO CARD", NULL, NULL, "C64: no card");
     }
@@ -352,22 +550,8 @@ int main(void) {
     if (game_have) memcpy(game_path, b->path, sizeof game_path);
     const uint32_t game_size = game_have ? (uint32_t)game_f.size : 0;
 
-    // the ROMs
-    struct {
-        uint8_t *buf;
-        uint32_t size;
-    } roms[3] = {{kernal_rom, KERNAL_ROM_SIZE}, {basic_rom, BASIC_ROM_SIZE}, {char_rom, CHAR_ROM_SIZE}};
-    for (int k = 0; k < 3; k++) {
-        bool menu;
-        if (!load_rom(k, roms[k].buf, roms[k].size, &menu)) {
-            if (menu) cvsd_need_bad(k);
-            static char l3[40], note[48];
-            const char *name = strrchr(rom_paths[k], '/') + 1;
-            snprintf(l3, sizeof l3, "MISSING: %s", name);
-            snprintf(note, sizeof note, "C64: no /BIOS/%s", name);
-            stop("PUT THE C64'S ROMS IN /BIOS:", "C64_KERNAL.BIN C64_BASIC.BIN", "C64_CHARGEN.BIN", note);
-        }
-    }
+    const bool psram = cvpsram_init();
+    load_roms(psram);
     // KERNAL: no RAM test at the start (Frodo's fast reset), if it's the usual code there
     if (kernal_rom[0x1d84] == 0xd0 && kernal_rom[0x1d85] == 0xe8) {
         kernal_rom[0x1d84] = 0xa0;
@@ -378,7 +562,6 @@ int main(void) {
     c64_char = char_rom;
 
     // the game, into the PSRAM
-    const bool psram = cvpsram_init();
     if (psram) cart_set_room(CVPSRAM_CACHED, CART_ROOM_SIZE);
     if (game_have) {
         if (fs_open(&fs, &game_f) != FS_OK) stop("THE FILE WON'T OPEN", game_name, NULL, "C64: the file won't open");
@@ -388,6 +571,16 @@ int main(void) {
             if (!file_read(&game_f, 0, CVPSRAM_CACHED + PRG_AT, game_f.size))
                 stop("THE FILE WON'T READ", game_name, NULL, "C64: the file won't read");
             prg_len = game_f.size;
+        } else if (game_is_disk) {
+            const char *err = disks_open(&fs, b->path, &game_f, CVPSRAM_CACHED + DISKS_AT, file_read);
+            drive_init(CVPSRAM_CACHED + DRIVE_AT);
+            if (!err && !disks_put(disks_first())) err = "THE FILE WON'T READ";
+            if (err) {
+                static char note[48];
+                snprintf(note, sizeof note, "C64: %s", err);
+                stop(err, game_name, NULL, note);
+            }
+            iec_attach(kernal_rom);
         } else {
             const char *err = "";
             if (!cart_load_crt(crt_read, NULL, game_f.size, &err)) {
@@ -414,10 +607,11 @@ int main(void) {
 
     c64_power();
     sound_power();
+    bool look = !disk_start();                  // the disks' page: no program to start by itself
     {
         static char note[48];
         snprintf(note, sizeof note, "C64 %.20s %s", game_have ? game_name : "BASIC",
-                 game_is_prg ? "prg" : cart_type_name());
+                 game_is_prg ? "prg" : game_is_disk ? "disk" : cart_type_name());
         cvf_note(note);
     }
 
@@ -445,6 +639,7 @@ int main(void) {
         if (c64in_take_view()) screen_toggle_view();
         if (c64in_take_reset()) {
             c64_reset();
+            disk_start();
             prg_pending = game_have && game_is_prg;
             prg_from = c64_frames;
         }
@@ -452,6 +647,7 @@ int main(void) {
             std_switch(game_path, game_size);
             c64_power();
             sound_power();
+            disk_start();
             arc_heal_init(&heal);
             start = c64_cycles;
             run_q16 = 0;
@@ -467,6 +663,22 @@ int main(void) {
             arc_late_start(&late, cvf_frames(), cvf_waiting());
         }
 
+        const bool stuck = game_is_disk && iec_stuck(60);
+        if (game_is_disk && (c64in_take_disks() || stuck || look)) {
+            look = false;
+            if (disk_page(stuck)) {             // another program: the C64 off and on again
+                c64_power();
+                sound_power();
+                disk_start();
+            }
+            start = c64_cycles;
+            run_q16 = 0;
+            frames_was = c64_frames;
+            pics_was = pictures;
+            t_note = time_us_32();
+            arc_late_start(&late, cvf_frames(), cvf_waiting());
+        }
+
         encoded = false;
         run_q16 += sound_cycles_q16();
         c64_run_to(start + (run_q16 >> 16), on_vblank);
@@ -474,6 +686,7 @@ int main(void) {
             prg_start();
             prg_pending = false;
         }
+        if (game_is_disk) autorun_step();
 
         send(sound_list(&screen, &heal, list));
 

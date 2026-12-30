@@ -41,7 +41,7 @@ jobs:
         run: |
           # (MAME needs a BIOS: not here. The card examples run on FAT16 and
           # FAT32 images, with dosfstools and mtools; exFAT and GPT need a Mac)
-          NO_MAME=1 test/run.sh c64 c64-sid c64-basic c64-crt
+          NO_MAME=1 test/run.sh c64 c64-sid c64-drive c64-roms c64-basic c64-crt
 
       - name: lib/'s smoke tests (the MAME cores and helpers)
         run: lib/test.sh
@@ -90,7 +90,11 @@ jobs:
 
       - name: The models alone, for the simulator's pictures to match
         if: runner.os != 'Windows'
-        run: NO_MAME=1 test/run.sh c64 c64-sid c64-basic c64-crt
+        run: NO_MAME=1 test/run.sh c64 c64-sid c64-drive c64-roms c64-basic c64-crt
+
+      - name: The disk drive and the look for the ROMs, on Windows
+        if: runner.os == 'Windows'
+        run: CC=gcc NO_MAME=1 test/run.sh c64-drive c64-roms
 
       - name: The simulator, headless
         run: |

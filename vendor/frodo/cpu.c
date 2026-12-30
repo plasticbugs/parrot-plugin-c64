@@ -31,7 +31,7 @@
  * Here: reads go through a table of 4K pages (rmap) that new_config() and
  * the cartridge's bank switches rebuild; NULL pages (I/O and the odd
  * cartridge) take Frodo's read_byte_io(). The registers live in locals
- * while a line runs. No 1541, so no $f2 traps: the KERNAL is the real one.
+ * while a line runs. No 1541. A $f2 can be the plugin's (cpu_trap).
  */
 #include <string.h>
 #include "c64.h"
@@ -251,6 +251,9 @@ static inline void write_byte_left(uint16_t adr, uint8_t byte, int left)
 
 // (only used in cpu_emulate_line, which counts the line down in cycles_left)
 #define write_byte(adr, byte) write_byte_left(adr, byte, cycles_left)
+
+int (*cpu_trap)(cpu_regs_t *r, uint16_t pc);
+void cpu_poke(uint16_t adr, uint8_t byte) { write_byte_left(adr, byte, 0); }
 
 static inline uint8_t read_zp(uint16_t adr) { return ram[adr & 0xff]; }
 static inline uint16_t read_zp_word(uint16_t adr) { return ram[adr & 0xff] | (ram[(adr + 1) & 0xff] << 8); }
@@ -1682,9 +1685,23 @@ int C64_HOT cpu_emulate_line(int cycles_left)
 			illegal_op(pc - 1);
 			ENDOP(2);
 
-		case 0xf2:
-			illegal_op(pc - 1);
-			ENDOP(2);
+		case 0xf2: {	// the plugin's own code, if it has any here (c64.h's cpu_trap)
+			cpu_regs_t r = {a, x, y, sp, n_flag, z_flag, v_flag, d_flag, i_flag, c_flag, pc};
+			const int took = cpu_trap ? cpu_trap(&r, pc - 1) : 0;
+			if (took == 0) {
+				illegal_op(pc - 1);
+				ENDOP(2);
+			}
+			if (took == CPU_TRAP_SEI) {
+				i_flag = true;
+				ENDOP(2);
+			}
+			a = r.a; x = r.x; y = r.y; sp = r.sp;
+			n_flag = r.n; z_flag = r.z;
+			v_flag = r.v; d_flag = r.d; i_flag = r.i; c_flag = r.c;
+			pc = r.pc;
+			ENDOP(took);
+		}
 		}
 	}
 

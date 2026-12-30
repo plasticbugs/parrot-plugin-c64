@@ -276,6 +276,8 @@ c64() {
     run "$name" "$kit/src" --vendor '../vendor/frodo/*.c' --include ../vendor/frodo \
         --src ../lib/arcade/arclist.c --src ../lib/arcade/arcdac.c --src ../lib/arcade/arcscreen.c --src ../lib/scalen/scalen.c "$@"
 }
+# (no sanitizers in Windows' MinGW)
+case $(uname -s) in MINGW*|MSYS*) C64_SAN= ;; *) C64_SAN="-fsanitize=address,undefined" ;; esac
 # PAL or NTSC for each game (src/palntsc.c), on card images here: the file
 # name rules, the choices saved, and the power cut at each write
 if wanted c64-palntsc; then
@@ -290,6 +292,53 @@ if wanted c64-palntsc; then
             card_fsck "${spec##*:}out" "${spec%%:*}"
         done
     else echo "  the Mac build FAILED:"; head -20 "$out/palntsc.log"; status=1; fi
+fi
+# The disk drive (src/drive.c) against a real 1541's answers, and the look for
+# the ROMs (src/roms.c) on small cards with made-up ones: no ROMs needed.
+py=python3; $py -c "" 2>/dev/null || py=python
+if wanted c64-drive; then
+    echo c64-drive
+    for k in files files40 many; do $py "$kit/test/mkdisk.py" "$out/$k.d64" $k; done
+    if ${CC:-cc} -std=gnu11 -g -O1 -Wall -Wextra $C64_SAN -I"$kit/src" -I"$kit/vendor/frodo" -o "$out/drivetest" \
+        "$kit/test/drive.c" "$kit/src/drive.c" "$kit/src/autorun.c" "$kit/src/disks.c" \
+        "$kit/sdk/firmware/revc/sdplayer/fsro.c" "$kit/sdk/firmware/revc/sdk/swzip.c" 2>"$out/drivetest.log"; then
+        "$out/drivetest" "$out/files.d64" "$out/files40.d64" "$out/many.d64" || status=1
+    else echo "  the build FAILED:"; head -20 "$out/drivetest.log"; status=1; fi
+fi
+if wanted c64-roms; then
+    echo c64-roms
+    if ${CC:-cc} -std=gnu11 -g -O1 -Wall -Wextra $C64_SAN -I"$kit/src" -o "$out/romstest" "$kit/test/roms.c" "$kit/src/roms.c" \
+        "$kit/sdk/firmware/revc/sdplayer/fsro.c" "$kit/sdk/firmware/revc/sdk/swzip.c" 2>"$out/romstest.log"; then
+        mkdir -p "$out/roms"
+        $py "$kit/test/roms.py" "$out/romstest" "$out/roms" ${C64_BIOS:+"$C64_BIOS"} || status=1
+    else echo "  the build FAILED:"; head -20 "$out/romstest.log"; status=1; fi
+fi
+# Disks in the plugin, with the C64's ROMs: a program that loads another, the
+# page of the programs (both fires and 0), a game of two disks, a zip, and a
+# program with code for the drive's processor. The disks are made here.
+if wanted c64-disk; then
+    if [ -n "$C64_BIOS" ]; then
+        for k in red two blue code many; do $py "$kit/test/mkdisk.py" "$out/$k.d64" $k; done
+        (cd "$out" && rm -f red.zip && $py -c "import zipfile; z = zipfile.ZipFile('red.zip', 'w', zipfile.ZIP_DEFLATED); z.write('red.d64')")
+        card "MS-DOS FAT32:MBRSPUD:c64disk" "$C64_BIOS/C64_Kernal.bin=/BIOS/any name.rom" \
+            "$C64_BIOS/C64_Basic.bin=/BIOS/C64/basic" "$C64_BIOS/C64_Chargen.bin=/BIOS/901225-01.u5" \
+            "$out/red.d64=/C64/Red.d64" "$out/red.zip=/C64/Red.zip" "$out/two.d64=/C64/Two (Disk 1) (PAL).d64" \
+            "$out/blue.d64=/C64/Two (Disk 2) (PAL).d64" "$out/code.d64=/C64/Code (PAL).d64" "$out/many.d64=/C64/Many (PAL).d64"
+        PC_CARD=$out/card-c64disk.cdr PC_OPEN=/C64/Red.d64 PC_END=9000 PC_SCRIPT="1000:joy=fire 1200:joy=" \
+            c64 c64-disk-red 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late' 'note "C64 Red.d64 disk"'
+        PC_CARD=$out/card-c64disk.cdr PC_OPEN=/C64/Red.zip PC_END=9000 PC_SCRIPT="1000:joy=fire 1200:joy=" \
+            c64 c64-disk-zip 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late'
+        PC_CARD=$out/card-c64disk.cdr PC_OPEN="/C64/Two (Disk 1) (PAL).d64" PC_END=14000 \
+            PC_SCRIPT="6000:snap=asks 6100:joy=fire+fire2 6200:key=0 6400:key= 6500:joy= 7500:snap=page 7600:joy=fire 7800:joy= 9000:key=0 9200:key= " \
+            c64 c64-disk-two 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late'
+        PC_CARD=$out/card-c64disk.cdr PC_OPEN="/C64/Code (PAL).d64" PC_END=14000 PC_SCRIPT="12000:snap=page 12100:joy=fire2 12300:joy=" \
+            c64 c64-disk-code 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late'
+        PC_CARD=$out/card-c64disk.cdr PC_OPEN="/C64/Many (PAL).d64" PC_END=14000 \
+            PC_SCRIPT="1000:pad= 5000:pad=l+r+zr 5200:pad= 6000:pad=right 6100:pad= 6300:pad=down 6400:pad= 6500:snap=page 6600:pad=south 6700:pad=" \
+            c64 c64-disk-many 'note "C64 PAL [0-9]+/s [0-9]+ pics 0 late'
+    else
+        echo "c64-disk (skipped: C64_BIOS isn't set)"
+    fi
 fi
 # the SID as samples (src/sidpcm.c): notes of the test's own, measured
 if wanted c64-sid; then
@@ -319,7 +368,6 @@ if wanted c64-basic; then
         PC_CARD=$out/card-c64.cdr PC_END=3000 PC_SCRIPT="1500:keydown=0B 1600:keyup=0B 1700:keydown=0C 1800:keyup=0C 2000:key=5 2100:key=" \
             c64 c64-basic 'note "C64 PAL [0-9]+/s'
         PC_CARD=$out/card-c64.cdr PC_OPEN=/C64/RED.PRG PC_END=9000 \
-            PC_NEED0=/BIOS/C64_Kernal.bin PC_NEED1=/BIOS/C64_Basic.bin PC_NEED2=/BIOS/C64_Chargen.bin \
             c64 c64-prg 'note "C64 PAL [0-9]+/s'
     else
         echo "c64-basic (skipped: C64_BIOS isn't set)"
@@ -391,7 +439,6 @@ if wanted c64-crt; then
             "$C64_BIOS/C64_Basic.bin=/BIOS/C64_Basic.bin" "$C64_BIOS/C64_Chargen.bin=/BIOS/C64_Chargen.bin" \
             "$C64_CRT=/C64/GAME.CRT"
         PC_CARD=$out/card-c64crt.cdr PC_OPEN=/C64/GAME.CRT PC_END=${C64_MS:-20000} \
-            PC_NEED0=/BIOS/C64_Kernal.bin PC_NEED1=/BIOS/C64_Basic.bin PC_NEED2=/BIOS/C64_Chargen.bin \
             PC_SCRIPT="6000:key=1 6100:key= 7000:joy=fire 7100:joy= 8000:key=2 8100:key= 12000:joy=fire 12100:joy= 13000:joy=right 15000:joy=" \
             c64 c64-crt "note \"C64 ${C64_STD:-PAL} [0-9]+/s"
     else

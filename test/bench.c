@@ -21,6 +21,10 @@
 // -DBENCH_NTSC the C64 is an NTSC one, and with -DBENCH_TONES the sound is
 // tones (samples otherwise).
 //
+// With -DBENCH_DISK=174848 there's a .d64 of that size at 0x11000000 instead,
+// and its first program loads and runs, with src/autorun.c, src/drive.c
+// and src/iec.c among the files.
+//
 // On the computer (tools/armcount/host.sh, the same files and options):
 // BENCH_DATA=ROMS as --load bench_data, BENCH_CRT=GAME.crt for the
 // cartridge, BENCH_LISTS=N lists, BENCH_TONES=1 the sound as tones, BENCH_SHOT=FILE the console's picture
@@ -39,6 +43,11 @@
 #endif
 #include "c64.h"
 #include "cvpsram.h"
+#ifdef BENCH_DISK
+#include "autorun.h"
+#include "drive.h"
+#include "iec.h"
+#endif
 #include "input.h"
 #include "machine.h"
 #include "screen.h"
@@ -109,6 +118,10 @@ done:
     encoded = false;
     run_q16 += sound_cycles_q16();
     c64_run_to(start + (run_q16 >> 16), on_vblank);
+#ifdef BENCH_DISK
+    iec_stuck(60);
+    autorun_step();
+#endif
     sound_list(&screen, &heal, list);
     taken();
 }
@@ -192,8 +205,17 @@ int main(void) {
 #ifdef BENCH_HOST
     if (getenv("BENCH_TONES")) sound_set_samples(false);
 #endif
+#ifdef BENCH_DISK
+    drive_init(CVPSRAM_CACHED + (3u << 20));
+    drive_insert(CVPSRAM_CACHED, BENCH_DISK);
+    iec_attach(kernal_rom);
+#endif
     c64_power();
     sound_power();
+#ifdef BENCH_DISK
+    iec_watch_start();
+    autorun_disk(NULL);
+#endif
     start = c64_cycles;
     for (;;) {
         bench_list();
